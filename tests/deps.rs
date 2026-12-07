@@ -543,3 +543,65 @@ async fn shift_out_of_range_rolls_back() {
         ("2026-12-01".into(), "2026-12-01".into())
     );
 }
+
+fn reparent(k: &str) -> TaskPatch {
+    TaskPatch {
+        parent: Some(Some(key(k))),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn reparent_under_predecessor_rejected() {
+    let (_d, s) = setup().await;
+    mkn(&s, "CAT", 2).await;
+    upd(&s, "CAT-2", add(vec![fs("CAT-1")])).await.unwrap();
+    assert_eq!(
+        code(upd(&s, "CAT-2", reparent("CAT-1")).await).0,
+        "validation"
+    );
+    assert_eq!(
+        code(upd(&s, "CAT-1", reparent("CAT-2")).await).0,
+        "validation"
+    );
+}
+
+#[tokio::test]
+async fn reparent_with_edge_in_same_call_rejected() {
+    let (d, s) = setup().await;
+    mkn(&s, "CAT", 2).await;
+    let p = TaskPatch {
+        parent: Some(Some(key("CAT-1"))),
+        depends_on_add: vec![fs("CAT-1")],
+        ..Default::default()
+    };
+    assert_eq!(code(upd(&s, "CAT-2", p).await).0, "validation");
+    assert_eq!(edge_count(&d), 0);
+}
+
+#[tokio::test]
+async fn reparent_checks_whole_subtree_and_ancestors() {
+    let (_d, s) = setup().await;
+    mkn(&s, "CAT", 4).await;
+    upd(&s, "CAT-2", reparent("CAT-1")).await.unwrap(); // CAT-2 under CAT-1
+    upd(&s, "CAT-4", reparent("CAT-3")).await.unwrap(); // CAT-4 under CAT-3
+    upd(&s, "CAT-4", add(vec![fs("CAT-1")])).await.unwrap();
+    // Moving CAT-3 under CAT-2 would make CAT-4 a descendant of CAT-1, which it depends on.
+    assert_eq!(
+        code(upd(&s, "CAT-3", reparent("CAT-2")).await).0,
+        "validation"
+    );
+}
+
+#[tokio::test]
+async fn moving_away_from_old_parent_allows_edge_to_it() {
+    let (_d, s) = setup().await;
+    mkn(&s, "CAT", 2).await;
+    upd(&s, "CAT-2", reparent("CAT-1")).await.unwrap();
+    let p = TaskPatch {
+        parent: Some(None),
+        depends_on_add: vec![fs("CAT-1")],
+        ..Default::default()
+    };
+    upd(&s, "CAT-2", p).await.unwrap();
+}

@@ -120,10 +120,12 @@ fn entry(task: &str, dep_type: &str, lag_days: i64) -> Value {
 }
 
 /// Removes, then adds, edges of task `id`; returns the diff's added and removed entries.
+/// `parent_id` is the task's parent after this write, which may not be stored yet.
 pub(crate) fn apply(
     conn: &Connection,
     key: &TaskKey,
     id: i64,
+    parent_id: Option<i64>,
     add: &[DepSpec],
     remove: &[TaskKey],
 ) -> Result<(Vec<Value>, Vec<Value>), Error> {
@@ -139,7 +141,7 @@ pub(crate) fn apply(
     if add.is_empty() {
         return Ok((added, removed));
     }
-    let family = family(conn, id)?;
+    let family = family(conn, id, parent_id)?;
     let mut graph = Graph::from_edges(&store::deps::all_edges(conn)?);
     for s in add {
         let pred = find_task(conn, &s.task)?;
@@ -170,19 +172,54 @@ pub(crate) fn apply(
     Ok((added, removed))
 }
 
-/// Ancestors and descendants of `id`; a task may not depend on any of them.
-fn family(conn: &Connection, id: i64) -> Result<HashSet<i64>, Error> {
+/// Ancestors (under `parent_id`) and descendants of `id`; a task may not depend on any of them.
+fn family(conn: &Connection, id: i64, parent_id: Option<i64>) -> Result<HashSet<i64>, Error> {
     let mut ids: HashSet<i64> = store::tasks::descendant_ids(conn, id)?
         .into_iter()
         .collect();
-    let mut cur = store::tasks::get_by_id(conn, id)?.ok_or_else(|| vanished(id))?;
-    while let Some(pid) = cur.parent_id {
-        if !ids.insert(pid) {
+    ids.extend(ancestors(conn, parent_id)?);
+    Ok(ids)
+}
+
+/// `parent_id` and every task above it.
+fn ancestors(conn: &Connection, parent_id: Option<i64>) -> Result<Vec<i64>, Error> {
+    let mut out = Vec::new();
+    let mut next = parent_id;
+    while let Some(pid) = next {
+        if out.contains(&pid) {
             break;
         }
-        cur = store::tasks::get_by_id(conn, pid)?.ok_or_else(|| vanished(pid))?;
+        out.push(pid);
+        next = store::tasks::get_by_id(conn, pid)?
+            .ok_or_else(|| vanished(pid))?
+            .parent_id;
     }
-    Ok(ids)
+    Ok(out)
+}
+
+/// Rejects a parent change that would put a task and one it depends on (or a dependent) in one line of descent.
+pub(crate) fn check_reparent(
+    conn: &Connection,
+    key: &TaskKey,
+    id: i64,
+    new_parent: i64,
+) -> Result<(), Error> {
+    let mut subtree = store::tasks::descendant_ids(conn, id)?;
+    subtree.push(id);
+    let above = ancestors(conn, Some(new_parent))?;
+    let Some((task, dep)) = store::deps::edge_between(conn, &subtree, &above)? else {
+        return Ok(());
+    };
+    let key_of = |i: i64| -> Result<String, Error> {
+        Ok(store::tasks::get_by_id(conn, i)?
+            .ok_or_else(|| vanished(i))?
+            .key)
+    };
+    Err(Error::Validation(format!(
+        "cannot move {key} there: {} depends on {}, and a parent and its subtask cannot depend on each other; remove the dependency first",
+        key_of(task)?,
+        key_of(dep)?
+    )))
 }
 
 fn cycle_error(conn: &Connection, path: &[i64]) -> Error {

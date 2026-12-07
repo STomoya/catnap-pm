@@ -117,3 +117,23 @@ pub(crate) fn shift_inputs(conn: &Connection) -> Result<(Vec<DatedRow>, Vec<Edge
         .collect::<Result<_, _>>()?;
     Ok((tasks, edges))
 }
+
+/// Some edge between a task in `a` and a task in `b`, in either direction, as `(task_id, depends_on_id)`.
+pub(crate) fn edge_between(
+    conn: &Connection,
+    a: &[i64],
+    b: &[i64],
+) -> Result<Option<(i64, i64)>, Error> {
+    let to_json =
+        |ids: &[i64]| serde_json::to_string(ids).map_err(|e| Error::Internal(e.to_string()));
+    Ok(conn
+        .query_row(
+            "SELECT task_id, depends_on_id FROM dependencies
+              WHERE (task_id IN (SELECT value FROM json_each(?1)) AND depends_on_id IN (SELECT value FROM json_each(?2)))
+                 OR (task_id IN (SELECT value FROM json_each(?2)) AND depends_on_id IN (SELECT value FROM json_each(?1)))
+              LIMIT 1",
+            params![to_json(a)?, to_json(b)?],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}

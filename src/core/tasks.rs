@@ -185,7 +185,10 @@ fn create_in_tx(tx: &mut Tx, v: &ValidNewTask) -> Result<Task, Error> {
     let row = store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?;
     let task = load_task(tx.conn(), row)?;
     let key = TaskKey::parse(&task.key)?;
-    let (added, _) = deps::apply(tx.conn(), &key, id, &v.input.depends_on, &[])?;
+    let parent_id = store::tasks::get_by_id(tx.conn(), id)?
+        .ok_or_else(|| vanished(id))?
+        .parent_id;
+    let (added, _) = deps::apply(tx.conn(), &key, id, parent_id, &v.input.depends_on, &[])?;
     let mut diff = create_diff(&task);
     diff.added_removed("dependencies", added, Vec::new());
     tx.event("task", id, "create", Some(&diff), None)?;
@@ -657,9 +660,13 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
         tx.conn(),
         key,
         id,
+        new.parent_id,
         &p.raw.depends_on_add,
         &p.raw.depends_on_remove,
     )?;
+    if let Some(pid) = new.parent_id.filter(|pid| Some(*pid) != old.parent_id) {
+        deps::check_reparent(tx.conn(), key, id, pid)?;
+    }
     let mut diff = Diff::default();
     old.diff_into(&new, &mut diff);
     diff.added_removed("labels", added, removed);
