@@ -13,6 +13,13 @@ pub(crate) fn match_with_fallback<T>(
             "search text must be at most {MAX_FTS_CHARS} characters"
         )));
     }
+    if q.trim().is_empty() {
+        return Err(Error::Validation("search text must not be empty".into()));
+    }
+    // FTS5 stops reading at NUL, so even the quoted-phrase fallback would fail as `internal`.
+    if q.contains('\0') {
+        return Err(Error::Validation("search text must not contain NUL".into()));
+    }
     match run(q) {
         Err(Error::Internal(_)) => run(&phrase(q)),
         other => other,

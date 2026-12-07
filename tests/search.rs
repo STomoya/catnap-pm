@@ -158,6 +158,13 @@ async fn hostile_search_query() {
         "validation"
     );
     assert_eq!(search(&s, q("")).await.unwrap_err().code(), "validation");
+    for bad in ["(\u{0}", "a\u{0}b"] {
+        assert_eq!(
+            search(&s, q(bad)).await.unwrap_err().code(),
+            "validation",
+            "{bad:?}"
+        );
+    }
 }
 
 #[tokio::test]

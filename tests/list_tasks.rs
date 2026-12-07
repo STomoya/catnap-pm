@@ -268,6 +268,16 @@ async fn hostile_fts_text() {
         .await;
         assert!(r.is_ok(), "{q}: {r:?}");
     }
+    for bad in ["(\u{0}", "a\u{0}b", "", "   "] {
+        let e = tasks::list_tasks(
+            &s,
+            &me(),
+            query(json!({"text": bad}), Sort::Priority, 50, None),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(e.code(), "validation", "{bad:?}");
+    }
     let long = "a".repeat(501);
     let e = tasks::list_tasks(
         &s,
