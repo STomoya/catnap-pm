@@ -4,10 +4,53 @@ use serde_json::Value;
 
 use crate::core::Error;
 use crate::core::projects::ProjectStatus;
+use crate::core::types::Status;
 
-/// Maps tool arguments onto a typed struct; serde's message names the offending field.
+/// Maps tool arguments onto a typed struct. Errors name the offending argument.
 pub fn parse_args<T: DeserializeOwned>(args: Value) -> Result<T, Error> {
-    serde_json::from_value(args).map_err(|e| Error::Validation(format!("invalid arguments: {e}")))
+    match serde_json::from_value::<T>(args.clone()) {
+        Ok(v) => Ok(v),
+        Err(e) => Err(Error::Validation(match culprit::<T>(&args) {
+            Some(k) => format!("invalid argument `{k}`: {e}"),
+            None => format!("invalid arguments: {e}"),
+        })),
+    }
+}
+
+// serde_json's type errors carry no field path; find the key whose removal fixes (or only
+// un-satisfies) the parse. Runs on the error path only, over a handful of keys.
+fn culprit<T: DeserializeOwned>(args: &Value) -> Option<String> {
+    let obj = args.as_object()?;
+    obj.keys()
+        .find(|k| {
+            let mut rest = obj.clone();
+            rest.remove(k.as_str());
+            match serde_json::from_value::<T>(Value::Object(rest)) {
+                Ok(_) => true,
+                Err(e) => e.to_string().contains(&format!("missing field `{k}`")),
+            }
+        })
+        .cloned()
+}
+
+// Distinguishes an absent field (None) from an explicit null (Some(None)).
+fn double<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// Dependency arguments are part of the schema but only take effect in a later milestone.
+pub fn reject_dependencies(field: &str, v: &Option<Value>) -> Result<(), Error> {
+    match v {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Array(a)) if a.is_empty() => Ok(()),
+        Some(_) => Err(Error::Validation(format!(
+            "{field}: task dependencies arrive in a later version of this server"
+        ))),
+    }
 }
 
 #[derive(Deserialize)]
@@ -28,5 +71,75 @@ pub struct CreateProjectArgs {
     pub name: String,
     pub description: Option<String>,
     pub default_repo: Option<String>,
+    pub idempotency_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetTaskArgs {
+    pub task: String,
+    #[serde(default = "ten")]
+    pub comments_limit: u32,
+    pub comments_before: Option<i64>,
+}
+
+fn ten() -> u32 {
+    10
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateTaskArgs {
+    pub project: String,
+    pub title: String,
+    pub body: Option<String>,
+    pub parent: Option<String>,
+    pub status: Option<Status>,
+    pub priority: Option<u8>,
+    pub start_date: Option<String>,
+    pub due_date: Option<String>,
+    pub estimate_minutes: Option<i64>,
+    pub is_milestone: Option<bool>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    pub depends_on: Option<Value>,
+    pub idempotency_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateTaskArgs {
+    pub task: String,
+    pub expected_revision: Option<i64>,
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub status: Option<Status>,
+    pub priority: Option<u8>,
+    #[serde(default, deserialize_with = "double")]
+    pub parent: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double")]
+    pub start_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double")]
+    pub due_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double")]
+    pub estimate_minutes: Option<Option<i64>>,
+    pub add_actual_minutes: Option<i64>,
+    pub is_milestone: Option<bool>,
+    pub archived: Option<bool>,
+    #[serde(default)]
+    pub labels_add: Vec<String>,
+    #[serde(default)]
+    pub labels_remove: Vec<String>,
+    pub depends_on_add: Option<Value>,
+    pub depends_on_remove: Option<Value>,
+    pub shift_dependents: Option<bool>,
+    pub note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AddCommentArgs {
+    pub task: String,
+    pub body: String,
     pub idempotency_key: Option<String>,
 }

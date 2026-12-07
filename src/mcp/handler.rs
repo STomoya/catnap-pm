@@ -10,11 +10,17 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::core::Ctx;
 use crate::core::Error;
 use crate::core::auth::Scope;
 use crate::core::projects::{self, NewProject};
 use crate::core::store::Store;
-use crate::mcp::args::{CreateProjectArgs, ListProjectsArgs, parse_args};
+use crate::core::tasks::{self, NewTask, TaskPatch};
+use crate::core::types::{ProjectKey, TaskKey};
+use crate::mcp::args::{
+    AddCommentArgs, CreateProjectArgs, CreateTaskArgs, GetTaskArgs, ListProjectsArgs,
+    UpdateTaskArgs, parse_args, reject_dependencies,
+};
 use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
 use crate::mcp::classify::Call;
@@ -110,11 +116,73 @@ impl CatnapMcp {
                 };
                 to_value(projects::create_project(&self.store, ctx, input).await?)
             }
+            "get_task" => get_task(&self.store, parse_args(args)?).await,
+            "create_task" => create_task(&self.store, ctx, parse_args(args)?).await,
+            "update_task" => update_task(&self.store, ctx, parse_args(args)?).await,
+            "add_comment" => add_comment(&self.store, ctx, parse_args(args)?).await,
             other => Err(Error::Validation(format!(
                 "unknown tool {other}; call tools/list for the available tools"
             ))),
         }
     }
+}
+
+async fn get_task(store: &Store, a: GetTaskArgs) -> Result<Value, Error> {
+    let key = TaskKey::parse(&a.task)?;
+    to_value(tasks::get_task(store, &key, a.comments_limit, a.comments_before).await?)
+}
+
+async fn create_task(store: &Store, ctx: &Ctx, a: CreateTaskArgs) -> Result<Value, Error> {
+    reject_dependencies("depends_on", &a.depends_on)?;
+    let input = NewTask {
+        project: ProjectKey::parse(&a.project)?,
+        title: a.title,
+        body: a.body,
+        parent: a.parent.as_deref().map(TaskKey::parse).transpose()?,
+        status: a.status,
+        priority: a.priority,
+        start_date: a.start_date,
+        due_date: a.due_date,
+        estimate_minutes: a.estimate_minutes,
+        is_milestone: a.is_milestone,
+        labels: a.labels,
+    };
+    to_value(tasks::create_task(store, ctx, input).await?)
+}
+
+async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Value, Error> {
+    reject_dependencies("depends_on_add", &a.depends_on_add)?;
+    reject_dependencies("depends_on_remove", &a.depends_on_remove)?;
+    let key = TaskKey::parse(&a.task)?;
+    let parent = match a.parent {
+        Some(Some(p)) => Some(Some(TaskKey::parse(&p)?)),
+        Some(None) => Some(None),
+        None => None,
+    };
+    // shift_dependents is accepted but has no effect until dependencies exist.
+    let patch = TaskPatch {
+        expected_revision: a.expected_revision,
+        title: a.title,
+        body: a.body,
+        status: a.status,
+        priority: a.priority,
+        parent,
+        start_date: a.start_date,
+        due_date: a.due_date,
+        estimate_minutes: a.estimate_minutes,
+        add_actual_minutes: a.add_actual_minutes,
+        is_milestone: a.is_milestone,
+        archived: a.archived,
+        labels_add: a.labels_add,
+        labels_remove: a.labels_remove,
+        note: a.note,
+    };
+    to_value(tasks::update_task(store, ctx, &key, patch).await?)
+}
+
+async fn add_comment(store: &Store, ctx: &Ctx, a: AddCommentArgs) -> Result<Value, Error> {
+    let key = TaskKey::parse(&a.task)?;
+    to_value(tasks::add_comment(store, ctx, &key, a.body).await?)
 }
 
 fn to_value<T: Serialize>(v: T) -> Result<Value, Error> {

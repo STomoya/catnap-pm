@@ -6,7 +6,14 @@ use serde_json::Value;
 use crate::core::Error;
 
 /// Tools with a handler. The rest of `mcp-tools.json` arrives with later milestones.
-pub const IMPLEMENTED: &[&str] = &["list_projects", "create_project"];
+pub const IMPLEMENTED: &[&str] = &[
+    "list_projects",
+    "create_project",
+    "get_task",
+    "create_task",
+    "update_task",
+    "add_comment",
+];
 
 const TOOLS_JSON: &str = include_str!("../../mcp-tools.json");
 
