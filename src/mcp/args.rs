@@ -12,10 +12,17 @@ use crate::core::types::{Status, deserialize_some};
 pub fn parse_args<T: DeserializeOwned>(args: Value) -> Result<T, Error> {
     match serde_json::from_value::<T>(args.clone()) {
         Ok(v) => Ok(v),
-        Err(e) => Err(Error::Validation(match culprit::<T>(&args) {
-            Some(k) => format!("invalid argument `{k}`: {e}"),
-            None => format!("invalid arguments: {e}"),
-        })),
+        Err(e) => {
+            let msg = e.to_string();
+            // serde already names the field in these; the culprit search would blame another key.
+            if msg.starts_with("missing field") || msg.starts_with("unknown field") {
+                return Err(Error::Validation(format!("invalid arguments: {msg}")));
+            }
+            Err(Error::Validation(match culprit::<T>(&args) {
+                Some(k) => format!("invalid argument `{k}`: {msg}"),
+                None => format!("invalid arguments: {msg}"),
+            }))
+        }
     }
 }
 
@@ -204,4 +211,28 @@ pub struct SearchArgs {
 
 fn twenty() -> u32 {
     20
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn missing_field_names_the_missing_one() {
+        let e = parse_args::<CreateTaskArgs>(json!({"project": "CAT"}))
+            .err()
+            .unwrap();
+        let msg = e.to_string();
+        assert!(msg.contains("`title`"), "{msg}");
+        assert!(!msg.contains("argument `project`"), "{msg}");
+    }
+
+    #[test]
+    fn wrong_type_still_names_the_field() {
+        let e = parse_args::<CreateTaskArgs>(json!({"project": "CAT", "title": 3}))
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("`title`"), "{e}");
+    }
 }

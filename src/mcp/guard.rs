@@ -82,10 +82,7 @@ impl LoopGuard {
             .iter()
             .filter(|r| r.tool == tool && r.hash == hash)
             .collect();
-        let call_limit = self.limits.identical_call_limit as usize;
-        if write && call_limit > 0 && same.iter().filter(|r| r.write).count() >= call_limit {
-            return Err(Error::LoopDetected);
-        }
+        // Errors first: a write that keeps failing must get the "stop and report" message.
         let error_limit = self.limits.identical_error_limit as usize;
         if error_limit > 0 {
             let mut per_code: HashMap<&str, usize> = HashMap::new();
@@ -95,6 +92,10 @@ impl LoopGuard {
             if per_code.values().any(|&n| n >= error_limit) {
                 return Err(Error::RepeatedErrors);
             }
+        }
+        let call_limit = self.limits.identical_call_limit as usize;
+        if write && call_limit > 0 && same.iter().filter(|r| r.write).count() >= call_limit {
+            return Err(Error::LoopDetected);
         }
         Ok(())
     }
@@ -199,6 +200,21 @@ mod tests {
         assert_eq!(e.code(), "repeated_errors");
         // The guard's own rejection is not recorded, so the block ends when the window clears.
         failing_call(&g, now + Duration::from_secs(61)).unwrap();
+    }
+
+    #[test]
+    fn failing_write_gets_repeated_errors_not_loop_detected() {
+        let g = guard(5, 5);
+        let now = Instant::now();
+        for _ in 0..5 {
+            g.before_call("agent:a", "update_task", "h", true, now)
+                .unwrap();
+            g.after_call("agent:a", "update_task", "h", true, Some("conflict"), now);
+        }
+        let e = g
+            .before_call("agent:a", "update_task", "h", true, now)
+            .unwrap_err();
+        assert_eq!(e.code(), "repeated_errors");
     }
 
     #[test]
