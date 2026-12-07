@@ -192,3 +192,37 @@ async fn note_over_500_rejected() {
     .await;
     assert_eq!(e["error"], "validation");
 }
+
+#[tokio::test]
+async fn list_tasks_via_mcp() {
+    let (_d, r, t) = setup().await;
+    for i in 0..3 {
+        ok(
+            &r,
+            &t,
+            "create_task",
+            json!({"project":"CAT","title":format!("T{i}")}),
+        )
+        .await;
+    }
+    let page = ok(
+        &r,
+        &t,
+        "list_tasks",
+        json!({"filter":{"project":"CAT"},"limit":2}),
+    )
+    .await;
+    assert_eq!(page["tasks"].as_array().unwrap().len(), 2);
+    let cursor = page["next_cursor"].as_str().unwrap().to_string();
+    let page = ok(
+        &r,
+        &t,
+        "list_tasks",
+        json!({"filter":{"project":"CAT"},"limit":2,"cursor":cursor}),
+    )
+    .await;
+    assert_eq!(page["tasks"].as_array().unwrap().len(), 1);
+    assert!(page["next_cursor"].is_null());
+    let e = err(&r, &t, "list_tasks", json!({"filter":{"bogus":1}})).await;
+    assert_eq!(e["error"], "validation");
+}

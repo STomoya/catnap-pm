@@ -3,6 +3,8 @@
 pub(crate) mod auth;
 pub(crate) mod comments;
 mod events;
+pub(crate) mod filter;
+pub(crate) mod fts;
 pub(crate) mod idempotency;
 pub(crate) mod labels;
 mod migrate;

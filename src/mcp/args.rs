@@ -4,7 +4,8 @@ use serde_json::Value;
 
 use crate::core::Error;
 use crate::core::projects::ProjectStatus;
-use crate::core::types::Status;
+use crate::core::tasks::{Sort, TaskFilter};
+use crate::core::types::{Status, deserialize_some};
 
 /// Maps tool arguments onto a typed struct. Errors name the offending argument.
 pub fn parse_args<T: DeserializeOwned>(args: Value) -> Result<T, Error> {
@@ -31,15 +32,6 @@ fn culprit<T: DeserializeOwned>(args: &Value) -> Option<String> {
             }
         })
         .cloned()
-}
-
-// Distinguishes an absent field (None) from an explicit null (Some(None)).
-fn double<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    Option::<T>::deserialize(d).map(Some)
 }
 
 /// Dependency arguments are part of the schema but only take effect in a later milestone.
@@ -115,13 +107,13 @@ pub struct UpdateTaskArgs {
     pub body: Option<String>,
     pub status: Option<Status>,
     pub priority: Option<u8>,
-    #[serde(default, deserialize_with = "double")]
+    #[serde(default, deserialize_with = "deserialize_some")]
     pub parent: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double")]
+    #[serde(default, deserialize_with = "deserialize_some")]
     pub start_date: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double")]
+    #[serde(default, deserialize_with = "deserialize_some")]
     pub due_date: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double")]
+    #[serde(default, deserialize_with = "deserialize_some")]
     pub estimate_minutes: Option<Option<i64>>,
     pub add_actual_minutes: Option<i64>,
     pub is_milestone: Option<bool>,
@@ -142,4 +134,20 @@ pub struct AddCommentArgs {
     pub task: String,
     pub body: String,
     pub idempotency_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListTasksArgs {
+    #[serde(default)]
+    pub filter: TaskFilter,
+    #[serde(default)]
+    pub sort: Sort,
+    #[serde(default = "fifty")]
+    pub limit: u32,
+    pub cursor: Option<String>,
+}
+
+fn fifty() -> u32 {
+    50
 }

@@ -16,11 +16,11 @@ use crate::core::auth::Scope;
 use crate::core::idempotency::{Idem, Replayable};
 use crate::core::projects::{self, NewProject};
 use crate::core::store::Store;
-use crate::core::tasks::{self, NewTask, TaskPatch};
+use crate::core::tasks::{self, NewTask, TaskPatch, TaskQuery};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::mcp::args::{
     AddCommentArgs, CreateProjectArgs, CreateTaskArgs, GetTaskArgs, ListProjectsArgs,
-    UpdateTaskArgs, parse_args, reject_dependencies,
+    ListTasksArgs, UpdateTaskArgs, parse_args, reject_dependencies,
 };
 use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
@@ -110,6 +110,16 @@ impl CatnapMcp {
             "create_project" => {
                 let raw = args.clone();
                 create_project(&self.store, ctx, parse_args(args)?, &raw).await
+            }
+            "list_tasks" => {
+                let a: ListTasksArgs = parse_args(args)?;
+                let q = TaskQuery {
+                    filter: a.filter,
+                    sort: a.sort,
+                    limit: a.limit,
+                    cursor: a.cursor,
+                };
+                to_value(tasks::list_tasks(&self.store, ctx, q).await?)
             }
             "get_task" => get_task(&self.store, parse_args(args)?).await,
             "create_task" => {

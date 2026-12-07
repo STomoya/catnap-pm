@@ -143,6 +143,16 @@ pub fn utc_string(t: jiff::Timestamp) -> String {
     t.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
 }
 
+/// For `Option<Option<T>>` fields: distinguishes an absent field (`None`) from `null` (`Some(None)`).
+/// Use with `#[serde(default, deserialize_with = "deserialize_some")]`.
+pub fn deserialize_some<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(d).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

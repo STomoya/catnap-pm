@@ -134,3 +134,11 @@ fn into_info(raw: RawToken) -> Result<TokenInfo, Error> {
         ..raw.info
     })
 }
+
+pub(crate) fn user_timezone(conn: &Connection, user_id: i64) -> Result<String, Error> {
+    Ok(
+        conn.query_row("SELECT timezone FROM users WHERE id = ?1", [user_id], |r| {
+            r.get(0)
+        })?,
+    )
+}

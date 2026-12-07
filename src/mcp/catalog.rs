@@ -9,6 +9,7 @@ use crate::core::Error;
 pub const IMPLEMENTED: &[&str] = &[
     "list_projects",
     "create_project",
+    "list_tasks",
     "get_task",
     "create_task",
     "update_task",

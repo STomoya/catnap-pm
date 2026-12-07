@@ -10,6 +10,8 @@ use crate::core::store::{self, Store, Tx};
 use crate::core::types::{ProjectKey, Status, TaskKey, now_utc, parse_date};
 use crate::core::{Ctx, Error};
 
+pub use crate::core::task_list::{Sort, TaskFilter, TaskListItem, TaskPage, TaskQuery, list_tasks};
+
 const MAX_TITLE_CHARS: usize = 300;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_LABEL_CHARS: usize = 50;
