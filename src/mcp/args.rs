@@ -151,3 +151,39 @@ pub struct ListTasksArgs {
 fn fifty() -> u32 {
     50
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListDocumentsArgs {
+    pub project: String,
+    pub prefix: Option<String>,
+    #[serde(default)]
+    pub include_archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadDocumentArgs {
+    pub project: String,
+    pub path: String,
+    pub revision: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriteDocumentArgs {
+    pub project: String,
+    pub path: String,
+    pub content: String,
+    pub expected_revision: Option<i64>,
+    pub note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteDocumentArgs {
+    pub project: String,
+    pub path: String,
+    pub expected_revision: Option<i64>,
+    pub note: Option<String>,
+}

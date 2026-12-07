@@ -10,17 +10,20 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::config;
 use crate::core::Ctx;
 use crate::core::Error;
 use crate::core::auth::Scope;
+use crate::core::documents::{self, DeleteDoc, WriteDoc};
 use crate::core::idempotency::{Idem, Replayable};
 use crate::core::projects::{self, NewProject};
 use crate::core::store::Store;
 use crate::core::tasks::{self, NewTask, TaskPatch, TaskQuery};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::mcp::args::{
-    AddCommentArgs, CreateProjectArgs, CreateTaskArgs, GetTaskArgs, ListProjectsArgs,
-    ListTasksArgs, UpdateTaskArgs, parse_args, reject_dependencies,
+    AddCommentArgs, CreateProjectArgs, CreateTaskArgs, DeleteDocumentArgs, GetTaskArgs,
+    ListDocumentsArgs, ListProjectsArgs, ListTasksArgs, ReadDocumentArgs, UpdateTaskArgs,
+    WriteDocumentArgs, parse_args, reject_dependencies,
 };
 use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
@@ -32,6 +35,7 @@ use crate::mcp::errors::tool_error;
 pub struct CatnapMcp {
     pub store: Store,
     pub catalog: Arc<Catalog>,
+    pub documents: Arc<config::Documents>,
 }
 
 impl ServerHandler for CatnapMcp {
@@ -120,6 +124,40 @@ impl CatnapMcp {
                     cursor: a.cursor,
                 };
                 to_value(tasks::list_tasks(&self.store, ctx, q).await?)
+            }
+            "list_documents" => {
+                let a: ListDocumentsArgs = parse_args(args)?;
+                let p = ProjectKey::parse(&a.project)?;
+                let documents =
+                    documents::list_documents(&self.store, &p, a.prefix, a.include_archived)
+                        .await?;
+                Ok(json!({ "documents": documents }))
+            }
+            "read_document" => {
+                let a: ReadDocumentArgs = parse_args(args)?;
+                let p = ProjectKey::parse(&a.project)?;
+                to_value(documents::read_document(&self.store, &p, a.path, a.revision).await?)
+            }
+            "write_document" => {
+                let a: WriteDocumentArgs = parse_args(args)?;
+                let w = WriteDoc {
+                    project: ProjectKey::parse(&a.project)?,
+                    path: a.path,
+                    content: a.content,
+                    expected_revision: a.expected_revision,
+                    note: a.note,
+                };
+                to_value(documents::write_document(&self.store, ctx, &self.documents, w).await?)
+            }
+            "delete_document" => {
+                let a: DeleteDocumentArgs = parse_args(args)?;
+                let d = DeleteDoc {
+                    project: ProjectKey::parse(&a.project)?,
+                    path: a.path,
+                    expected_revision: a.expected_revision,
+                    note: a.note,
+                };
+                to_value(documents::delete_document(&self.store, ctx, d).await?)
             }
             "get_task" => get_task(&self.store, parse_args(args)?).await,
             "create_task" => {

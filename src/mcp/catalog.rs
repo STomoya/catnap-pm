@@ -14,6 +14,10 @@ pub const IMPLEMENTED: &[&str] = &[
     "create_task",
     "update_task",
     "add_comment",
+    "list_documents",
+    "read_document",
+    "write_document",
+    "delete_document",
 ];
 
 const TOOLS_JSON: &str = include_str!("../../mcp-tools.json");

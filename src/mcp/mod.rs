@@ -26,6 +26,7 @@ pub fn service(store: Store, cfg: &Config) -> Result<Router, Error> {
     let handler = CatnapMcp {
         store: store.clone(),
         catalog: catalog.clone(),
+        documents: Arc::new(cfg.documents.clone()),
     };
     let classify_state = classify::ClassifyState {
         catalog,
