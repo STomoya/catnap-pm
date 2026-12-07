@@ -1,4 +1,7 @@
+pub mod healthcheck;
 pub mod owner;
+pub mod seed;
+pub mod serve;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -34,6 +37,10 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    #[command(about = "Run the server (the default when no command is given)")]
+    Serve,
+    #[command(about = "Exit 0 if the local server answers /healthz, 1 otherwise")]
+    Healthcheck,
     #[command(about = "Mint, list, and revoke API tokens")]
     Token {
         #[command(subcommand)]
@@ -45,6 +52,20 @@ pub enum Command {
     HashPassword,
     #[command(about = "Write an online backup of the database (mode 0600)")]
     Backup { path: PathBuf },
+    #[command(hide = true)]
+    Dev {
+        #[command(subcommand)]
+        action: DevCmd,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum DevCmd {
+    #[command(about = "Fill an empty database with the deterministic footprint fixture")]
+    Seed {
+        #[arg(long, default_value_t = 5000)]
+        tasks: usize,
+    },
 }
 
 #[derive(Subcommand)]
@@ -75,7 +96,16 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::Token { action }) => token_cmd(&cfg, action).await,
         Some(Command::SetPassword) => set_password_cmd(&cfg).await,
         Some(Command::Backup { path }) => backup_cmd(&cfg, path).await,
-        Some(Command::HashPassword) | None => bail!("no command given; see catnap --help"),
+        Some(Command::Healthcheck) => healthcheck::run(&cfg),
+        Some(Command::Dev {
+            action: DevCmd::Seed { tasks },
+        }) => {
+            let store = open_maintenance_store(&cfg)?;
+            seed::seed(&store, tasks).await?;
+            out(&format!("Seeded {tasks} tasks."))
+        }
+        Some(Command::Serve) | None => serve::run(&cfg).await,
+        Some(Command::HashPassword) => hash_password_cmd(),
     }
 }
 
