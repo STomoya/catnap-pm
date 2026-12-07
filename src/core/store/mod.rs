@@ -1,18 +1,20 @@
 //! The only module that contains SQL.
 
+mod events;
 mod migrate;
 
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
-use crate::core::Error;
+use crate::core::events::Diff;
+use crate::core::{Ctx, Error};
 
 const READERS: usize = 2;
 
@@ -64,6 +66,109 @@ impl Store {
                 next_reader: AtomicUsize::new(0),
             }),
         })
+    }
+}
+
+impl Store {
+    /// Runs `f` on the writer thread inside one `BEGIN IMMEDIATE` transaction.
+    /// Commits on `Ok`, rolls back on `Err`.
+    pub async fn write<T, F>(&self, ctx: &Ctx, f: F) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Tx) -> Result<T, Error> + Send + 'static,
+    {
+        let actor = ctx.actor.to_string();
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        let job: Job = Box::new(move |conn| {
+            let _ = reply.send(run_tx(conn, actor, f));
+        });
+        let sender = self
+            .inner
+            .writer
+            .lock()
+            .ok()
+            .and_then(|w| w.clone())
+            .ok_or_else(|| Error::Internal("writer stopped".into()))?;
+        sender
+            .send(job)
+            .map_err(|_| Error::Internal("writer stopped".into()))?;
+        rx.await
+            .map_err(|_| Error::Internal("writer dropped the request".into()))?
+    }
+
+    /// Runs `f` on a read-only connection off the async runtime.
+    pub async fn read<T, F>(&self, f: F) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, Error> + Send + 'static,
+    {
+        let inner = self.inner.clone();
+        tokio::task::spawn_blocking(move || {
+            let i = inner.next_reader.fetch_add(1, Ordering::Relaxed) % inner.readers.len();
+            let conn = inner.readers[i]
+                .lock()
+                .map_err(|_| Error::Internal("reader lock poisoned".into()))?;
+            f(&conn)
+        })
+        .await
+        .map_err(|e| Error::Internal(e.to_string()))?
+    }
+}
+
+fn run_tx<T>(
+    conn: &mut Connection,
+    actor: String,
+    f: impl FnOnce(&mut Tx) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut tx = Tx {
+        tx,
+        actor,
+        tx_id: None,
+    };
+    let out = f(&mut tx)?;
+    tx.tx.commit()?;
+    Ok(out)
+}
+
+/// An open write transaction. Every mutation of shared data appends events through [`Tx::event`].
+pub struct Tx<'c> {
+    tx: Transaction<'c>,
+    actor: String,
+    tx_id: Option<i64>,
+}
+
+impl<'c> Tx<'c> {
+    /// The underlying transaction, for `core::store` functions (and tests).
+    pub fn conn(&self) -> &Transaction<'c> {
+        &self.tx
+    }
+
+    /// The actor string (`me`, `agent:<name>`, `github`) recorded on events.
+    pub fn actor(&self) -> &str {
+        &self.actor
+    }
+
+    /// Appends one event. All events of one transaction share the first event's id as `tx_id`.
+    pub fn event(
+        &mut self,
+        entity_type: &str,
+        entity_id: i64,
+        action: &str,
+        diff: Option<&Diff>,
+        note: Option<&str>,
+    ) -> Result<i64, Error> {
+        let e = events::NewEvent {
+            entity_type,
+            entity_id,
+            action,
+            actor: &self.actor,
+            diff: diff.map(Diff::to_json),
+            note,
+        };
+        let id = events::insert(&self.tx, &e, self.tx_id)?;
+        self.tx_id.get_or_insert(id);
+        Ok(id)
     }
 }
 

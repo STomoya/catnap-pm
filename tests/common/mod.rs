@@ -27,3 +27,10 @@ pub fn raw(path: &Path) -> rusqlite::Connection {
     c.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
     c
 }
+
+pub fn me() -> catnap::core::Ctx {
+    catnap::core::Ctx {
+        user_id: 1,
+        actor: catnap::core::Actor::Me,
+    }
+}
