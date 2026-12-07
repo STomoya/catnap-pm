@@ -194,3 +194,32 @@ async fn parallel_writers_two_processes_no_busy() {
         .unwrap();
     assert_eq!(n, 400);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn drop_does_not_wait_for_queued_writes() {
+    let (_dir, s) = store();
+    let ctx = me();
+    let slow = s.write(&ctx, |_tx| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Ok(())
+    });
+    // The job is queued on the writer; the caller gives up on it.
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(20), slow).await;
+    let started = std::time::Instant::now();
+    drop(s);
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(200),
+        "drop blocked the runtime"
+    );
+}
+
+#[tokio::test]
+async fn open_async_runs_migrations() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let s = Store::open_async(db_path(&dir), opts()).await.unwrap();
+    let n: i64 = s
+        .read(|c| Ok(c.query_row("SELECT count(*) FROM users", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+}

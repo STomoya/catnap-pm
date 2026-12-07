@@ -1,23 +1,16 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+use anyhow::Context;
+
 // Another user (typically root) can leave WAL/SHM files the server cannot open (spec section 4).
 pub fn check(db_path: &Path) -> anyhow::Result<()> {
-    let Some(target) = existing_target(db_path) else {
-        return Ok(());
-    };
-    let file_uid = std::fs::metadata(target)?.uid();
+    let file_uid = std::fs::metadata(db_path)
+        .with_context(|| format!("reading {}", db_path.display()))?
+        .uid();
     let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
     let euid = rustix::process::geteuid().as_raw();
     check_uid(file_uid, euid, user_name(&passwd, file_uid)).map_err(|msg| anyhow::anyhow!(msg))
-}
-
-// The database, or the directory it would be created in.
-fn existing_target(db_path: &Path) -> Option<&Path> {
-    if db_path.exists() {
-        return Some(db_path);
-    }
-    db_path.parent().filter(|d| d.exists())
 }
 
 fn check_uid(file_uid: u32, euid: u32, name: Option<String>) -> Result<(), String> {
@@ -72,9 +65,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_path_checks_parent_dir() {
+    fn own_file_passes_and_missing_file_errors() {
         let dir = tempfile::TempDir::new().unwrap();
-        assert!(check(&dir.path().join("catnap.db")).is_ok());
-        assert!(check(&dir.path().join("nope/catnap.db")).is_ok());
+        let db = dir.path().join("catnap.db");
+        assert!(check(&db).is_err());
+        std::fs::write(&db, b"").unwrap();
+        assert!(check(&db).is_ok());
     }
 }

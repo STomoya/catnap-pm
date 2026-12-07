@@ -118,7 +118,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::Dev {
             action: DevCmd::Seed { tasks },
         }) => {
-            let store = open_maintenance_store(&cfg)?;
+            let store = Store::open_async(cfg.db_path(), open_opts(&cfg)).await?;
             seed::seed(&store, tasks).await?;
             out(&format!("Seeded {tasks} tasks."))
         }
@@ -127,11 +127,20 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     }
 }
 
-// Maintenance commands refuse to run as a user who does not own the database.
-pub fn open_maintenance_store(cfg: &Config) -> anyhow::Result<Store> {
+// Maintenance commands never create the database (a root-run command would leave it root-owned)
+// and refuse to run as a user who does not own it.
+pub async fn open_maintenance_store(cfg: &Config) -> anyhow::Result<Store> {
     let db = cfg.db_path();
+    if !db.exists() {
+        bail!(
+            "no database at {}; start the server once (catnap serve) to create it, then rerun this command",
+            db.display()
+        );
+    }
     owner::check(&db)?;
-    Store::open(&db, open_opts(cfg)).with_context(|| format!("opening {}", db.display()))
+    Store::open_async(db.clone(), open_opts(cfg))
+        .await
+        .with_context(|| format!("opening {}", db.display()))
 }
 
 pub fn open_opts(cfg: &Config) -> OpenOpts {
@@ -141,7 +150,7 @@ pub fn open_opts(cfg: &Config) -> OpenOpts {
 }
 
 async fn token_cmd(cfg: &Config, action: TokenCmd) -> anyhow::Result<()> {
-    let store = open_maintenance_store(cfg)?;
+    let store = open_maintenance_store(cfg).await?;
     match action {
         TokenCmd::Create { name, scope } => {
             let t = auth::create_token(&store, OWNER_USER_ID, &name, Scope::parse(&scope)?).await?;
@@ -180,7 +189,7 @@ async fn token_list(store: &Store) -> anyhow::Result<()> {
 }
 
 async fn set_password_cmd(cfg: &Config) -> anyhow::Result<()> {
-    let store = open_maintenance_store(cfg)?;
+    let store = open_maintenance_store(cfg).await?;
     let phc = auth::hash_password(&prompt_new_password()?)?;
     auth::set_password(&store, OWNER_USER_ID, phc).await?;
     out("Password updated.")
@@ -191,7 +200,7 @@ fn hash_password_cmd() -> anyhow::Result<()> {
 }
 
 async fn backup_cmd(cfg: &Config, path: PathBuf) -> anyhow::Result<()> {
-    let store = open_maintenance_store(cfg)?;
+    let store = open_maintenance_store(cfg).await?;
     store.backup_to(&path).await?;
     out(&format!("Backup written to {}.", path.display()))
 }
@@ -210,4 +219,26 @@ fn prompt_new_password() -> anyhow::Result<String> {
 fn out(text: &str) -> anyhow::Result<()> {
     writeln!(std::io::stdout().lock(), "{text}")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maintenance_refuses_missing_database() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        let env = |k: &str| (k == "CATNAP_DATA_DIR").then(|| data.to_string_lossy().into_owned());
+        let cfg = config::load(None, &env, false).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let err = rt
+            .block_on(open_maintenance_store(&cfg))
+            .err()
+            .expect("missing db must be refused");
+        assert!(err.to_string().contains("start the server once"), "{err}");
+        assert!(!data.exists(), "nothing may be created");
+    }
 }

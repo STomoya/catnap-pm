@@ -10,10 +10,9 @@ pub(crate) mod tasks;
 
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -22,6 +21,7 @@ use crate::core::events::Diff;
 use crate::core::{Ctx, Error};
 
 const READERS: usize = 2;
+const BACKUP_BUSY_RETRIES: u32 = 500;
 
 /// Options for [`Store::open`].
 pub struct OpenOpts {
@@ -39,7 +39,6 @@ pub struct Store {
 
 struct Inner {
     writer: Mutex<Option<mpsc::Sender<Job>>>,
-    writer_thread: Mutex<Option<JoinHandle<()>>>,
     readers: Vec<Mutex<Connection>>,
     next_reader: AtomicUsize,
 }
@@ -56,7 +55,7 @@ impl Store {
             .map(|_| open_reader(path).map(Mutex::new))
             .collect::<Result<Vec<_>, _>>()?;
         let (tx, rx) = mpsc::channel::<Job>();
-        let thread = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("catnap-writer".into())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
@@ -66,7 +65,6 @@ impl Store {
         Ok(Store {
             inner: Arc::new(Inner {
                 writer: Mutex::new(Some(tx)),
-                writer_thread: Mutex::new(Some(thread)),
                 readers,
                 next_reader: AtomicUsize::new(0),
             }),
@@ -75,6 +73,13 @@ impl Store {
 }
 
 impl Store {
+    /// [`Store::open`] off the async runtime: opening may wait on another process's write lock.
+    pub async fn open_async(path: PathBuf, opts: OpenOpts) -> Result<Store, Error> {
+        tokio::task::spawn_blocking(move || Store::open(&path, opts))
+            .await
+            .map_err(|e| Error::Internal(e.to_string()))?
+    }
+
     /// Runs `f` on the writer thread inside one `BEGIN IMMEDIATE` transaction.
     /// Commits on `Ok`, rolls back on `Err`.
     pub async fn write<T, F>(&self, ctx: &Ctx, f: F) -> Result<T, Error>
@@ -123,26 +128,45 @@ impl Store {
 impl Store {
     /// Writes a consistent copy of the database to `dest` with mode 0600; refuses an existing path.
     pub async fn backup_to(&self, dest: &Path) -> Result<(), Error> {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(dest)
-            .map_err(|e| {
-                Error::Internal(format!("creating backup file {}: {e}", dest.display()))
-            })?;
         let dest = dest.to_path_buf();
         self.read(move |src| {
-            let mut out = Connection::open(&dest)?;
-            rusqlite::backup::Backup::new(src, &mut out)?.run_to_completion(
-                256,
-                Duration::from_millis(5),
-                None,
-            )?;
-            Ok(())
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&dest)
+                .map_err(|e| {
+                    Error::Internal(format!("creating backup file {}: {e}", dest.display()))
+                })?;
+            remove_on_error(copy_database(src, &dest), &dest)
         })
         .await
     }
+}
+
+// One step copies every page from a single snapshot, so concurrent writes cannot restart the copy.
+// rusqlite's run_to_completion panics on -1 pages, hence the manual step loop.
+fn copy_database(src: &Connection, dest: &Path) -> Result<(), Error> {
+    use rusqlite::backup::{Backup, StepResult};
+    let mut out = Connection::open(dest)?;
+    let backup = Backup::new(src, &mut out)?;
+    for _ in 0..BACKUP_BUSY_RETRIES {
+        match backup.step(-1)? {
+            StepResult::Done => return Ok(()),
+            _ => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    Err(Error::Internal(
+        "backup gave up: the database stayed locked".into(),
+    ))
+}
+
+// A partial backup must not be mistaken for a good one, nor block a retry to the same path.
+fn remove_on_error(result: Result<(), Error>, dest: &Path) -> Result<(), Error> {
+    if result.is_err() {
+        let _ = std::fs::remove_file(dest);
+    }
+    result
 }
 
 fn run_tx<T>(
@@ -202,17 +226,6 @@ impl<'c> Tx<'c> {
     }
 }
 
-impl Drop for Inner {
-    fn drop(&mut self) {
-        if let Ok(mut w) = self.writer.lock() {
-            w.take();
-        }
-        if let Some(t) = self.writer_thread.lock().ok().and_then(|mut t| t.take()) {
-            let _ = t.join();
-        }
-    }
-}
-
 fn create_private_file(path: &Path) -> Result<(), Error> {
     if let Some(dir) = path
         .parent()
@@ -248,4 +261,22 @@ fn open_reader(path: &Path) -> Result<Connection, Error> {
     )?;
     configure(&conn)?;
     Ok(conn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_backup_removes_partial_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dest = dir.path().join("partial.db");
+        std::fs::write(&dest, b"half").unwrap();
+        let r: Result<(), Error> = remove_on_error(Err(Error::Internal("disk full".into())), &dest);
+        assert!(r.is_err());
+        assert!(!dest.exists());
+        std::fs::write(&dest, b"ok").unwrap();
+        remove_on_error(Ok(()), &dest).unwrap();
+        assert!(dest.exists());
+    }
 }
