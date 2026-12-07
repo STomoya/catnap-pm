@@ -2,10 +2,11 @@ use jiff::civil::Date;
 
 use crate::config::Documents;
 use crate::core::calendar::add_days;
+use crate::core::deps::{DepSpec, DepType};
 use crate::core::documents::{WriteDoc, write_document};
 use crate::core::projects::{NewProject, create_project};
 use crate::core::store::Store;
-use crate::core::tasks::{NewTask, create_task};
+use crate::core::tasks::{NewTask, TaskPatch, create_task, update_task};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::core::{Actor, Ctx, Error};
 
@@ -46,7 +47,41 @@ pub async fn seed(store: &Store, tasks: usize) -> Result<(), Error> {
             root = Some(TaskKey::parse(&created.key)?);
         }
     }
+    seed_edges(store, &ctx, &project, tasks).await?;
     seed_documents(store, &ctx, &project).await
+}
+
+const EDGES: usize = 1000;
+
+// Chains of finish_to_start edges between neighbouring tasks, skipping a subtask and its parent.
+async fn seed_edges(
+    store: &Store,
+    ctx: &Ctx,
+    project: &ProjectKey,
+    tasks: usize,
+) -> Result<(), Error> {
+    let mut added = 0;
+    for seq in 2..=tasks {
+        if added == EDGES {
+            break;
+        }
+        // Task seq is a subtask of seq - 1 when (seq - 1) % 10 == 9 in creation order.
+        if (seq - 1) % 10 == 9 {
+            continue;
+        }
+        let key = |n: usize| TaskKey::parse(&format!("{project}-{n}"));
+        let patch = TaskPatch {
+            depends_on_add: vec![DepSpec {
+                task: key(seq - 1)?,
+                dep_type: DepType::FinishToStart,
+                lag_days: 0,
+            }],
+            ..Default::default()
+        };
+        update_task(store, ctx, &key(seq)?, patch).await?;
+        added += 1;
+    }
+    Ok(())
 }
 
 const DOCUMENTS: usize = 200;

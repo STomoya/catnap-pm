@@ -26,7 +26,7 @@ async fn discover_advertises_both_versions() {
 }
 
 #[tokio::test]
-async fn tools_list_has_the_twelve() {
+async fn tools_list_matches_spec_minus_link_github() {
     let (_d, _s, r, t) = app().await;
     let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta": meta()}});
     let req = post(
@@ -55,10 +55,10 @@ async fn tools_list_has_the_twelve() {
     want.sort();
     assert_eq!(names, want);
     assert!(want.iter().all(|n| in_spec.contains(&n.as_str())));
-    // M2 serves every spec tool except those whose milestones haven't landed yet.
+    // Every spec tool is served except link_github, whose milestone hasn't landed yet.
     let mut deferred: Vec<String> = in_spec
         .iter()
-        .filter(|n| !["get_schedule", "link_github"].contains(n))
+        .filter(|n| **n != "link_github")
         .map(|n| n.to_string())
         .collect();
     deferred.sort();
@@ -168,11 +168,11 @@ async fn revoked_token_rejected_next_call() {
 #[tokio::test]
 async fn unknown_tool_is_tool_error() {
     let (_d, _s, r, t) = app().await;
-    let (_, v) = call(&r, &t, "get_schedule", json!({})).await;
+    let (_, v) = call(&r, &t, "link_github", json!({})).await;
     let e = tool_err(&v);
     assert_eq!(e["error"], "validation");
     assert!(
-        e["message"].as_str().unwrap().contains("get_schedule"),
+        e["message"].as_str().unwrap().contains("link_github"),
         "{e}"
     );
 }
