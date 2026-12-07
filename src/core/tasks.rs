@@ -3,6 +3,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::core::deps::{self, DepSpec};
 use crate::core::events::Diff;
 use crate::core::idempotency::{self, Idem, Replayable};
 use crate::core::store::tasks::{InsertTask, TaskRow};
@@ -89,6 +90,7 @@ pub struct NewTask {
     pub estimate_minutes: Option<i64>,
     pub is_milestone: Option<bool>,
     pub labels: Vec<String>,
+    pub depends_on: Vec<DepSpec>,
 }
 
 impl NewTask {
@@ -105,6 +107,7 @@ impl NewTask {
             estimate_minutes: None,
             is_milestone: None,
             labels: Vec::new(),
+            depends_on: Vec::new(),
         }
     }
 }
@@ -156,6 +159,7 @@ impl ValidNewTask {
             .transpose()?;
         check_date_order(start, due)?;
         let labels = normalize_labels(&input.labels)?;
+        deps::validate_specs(&input.depends_on, &[])?;
         if let Some(parent) = &input.parent
             && parent.project != input.project
         {
@@ -178,7 +182,11 @@ fn create_in_tx(tx: &mut Tx, v: &ValidNewTask) -> Result<Task, Error> {
     let id = insert_task(tx, &v.input, v.priority, v.start, v.due, &v.labels)?;
     let row = store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?;
     let task = load_task(tx.conn(), row)?;
-    tx.event("task", id, "create", Some(&create_diff(&task)), None)?;
+    let key = TaskKey::parse(&task.key)?;
+    let (added, _) = deps::apply(tx.conn(), &key, id, &v.input.depends_on, &[])?;
+    let mut diff = create_diff(&task);
+    diff.added_removed("dependencies", added, Vec::new());
+    tx.event("task", id, "create", Some(&diff), None)?;
     Ok(task)
 }
 
@@ -480,6 +488,10 @@ pub struct TaskPatch {
     pub archived: Option<bool>,
     pub labels_add: Vec<String>,
     pub labels_remove: Vec<String>,
+    pub depends_on_add: Vec<DepSpec>,
+    pub depends_on_remove: Vec<TaskKey>,
+    /// Push dependents later when this update moves the task's dates later (spec 5.3).
+    pub shift_dependents: bool,
     pub note: Option<String>,
 }
 
@@ -529,6 +541,7 @@ impl ValidPatch {
         raw.priority.map(validate_priority).transpose()?;
         validate_estimate(raw.estimate_minutes.flatten())?;
         validate_time_log(&raw)?;
+        deps::validate_specs(&raw.depends_on_add, &raw.depends_on_remove)?;
         let labels_add = normalize_labels(&raw.labels_add)?;
         let labels_remove = normalize_labels(&raw.labels_remove)?;
         if let Some(l) = labels_add.iter().find(|a| {
@@ -637,9 +650,17 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
     let old = Fields::of(&old_task, parent_id);
     let new = merge(tx.conn(), key, id, &old, &p)?;
     let (added, removed) = apply_labels(tx.conn(), id, &p)?;
+    let (deps_added, deps_removed) = deps::apply(
+        tx.conn(),
+        key,
+        id,
+        &p.raw.depends_on_add,
+        &p.raw.depends_on_remove,
+    )?;
     let mut diff = Diff::default();
     old.diff_into(&new, &mut diff);
     diff.added_removed("labels", added, removed);
+    diff.added_removed("dependencies", deps_added, deps_removed);
     if diff.is_empty() {
         return Ok(TaskWrite {
             task: old_task,
@@ -800,7 +821,7 @@ fn persist(conn: &Connection, id: i64, revision: i64, f: &Fields) -> Result<(), 
 fn event_action(old: &Fields, new: &Fields, diff: &Diff) -> &'static str {
     let mut unarchived_view = new.clone();
     unarchived_view.archived_at = old.archived_at.clone();
-    let only_archive = unarchived_view == *old && !diff.has("labels");
+    let only_archive = unarchived_view == *old && !diff.has("labels") && !diff.has("dependencies");
     match (only_archive, &old.archived_at, &new.archived_at) {
         (true, None, Some(_)) => "archive",
         (true, Some(_), None) => "unarchive",

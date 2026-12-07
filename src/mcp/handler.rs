@@ -259,6 +259,7 @@ async fn create_task(
         estimate_minutes: a.estimate_minutes,
         is_milestone: a.is_milestone,
         labels: a.labels,
+        depends_on: Vec::new(),
     };
     match a.idempotency_key {
         Some(k) => {
@@ -294,6 +295,9 @@ async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Valu
         archived: a.archived,
         labels_add: a.labels_add,
         labels_remove: a.labels_remove,
+        depends_on_add: Vec::new(),
+        depends_on_remove: Vec::new(),
+        shift_dependents: a.shift_dependents.unwrap_or(false),
         note: a.note,
     };
     to_value(tasks::update_task(store, ctx, &key, patch).await?)

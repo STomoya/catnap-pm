@@ -1,0 +1,165 @@
+use std::collections::HashSet;
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::core::Error;
+use crate::core::graph::Graph;
+use crate::core::store;
+use crate::core::tasks::{find_task, vanished};
+use crate::core::types::TaskKey;
+
+const MAX_LAG_DAYS: i64 = 3650;
+
+/// How a dependent's dates relate to its predecessor's (spec 5.2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DepType {
+    #[default]
+    FinishToStart,
+    StartToStart,
+    FinishToFinish,
+    StartToFinish,
+}
+
+impl DepType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DepType::FinishToStart => "finish_to_start",
+            DepType::StartToStart => "start_to_start",
+            DepType::FinishToFinish => "finish_to_finish",
+            DepType::StartToFinish => "start_to_finish",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<DepType, Error> {
+        match s {
+            "finish_to_start" => Ok(DepType::FinishToStart),
+            "start_to_start" => Ok(DepType::StartToStart),
+            "finish_to_finish" => Ok(DepType::FinishToFinish),
+            "start_to_finish" => Ok(DepType::StartToFinish),
+            _ => Err(Error::Internal(format!("unknown dependency type {s:?}"))),
+        }
+    }
+}
+
+/// One requested edge: the task depends on `task`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DepSpec {
+    pub task: TaskKey,
+    pub dep_type: DepType,
+    pub lag_days: i64,
+}
+
+/// Input-only checks: lag range, duplicates, and a key in both the add and remove lists.
+pub(crate) fn validate_specs(add: &[DepSpec], remove: &[TaskKey]) -> Result<(), Error> {
+    let mut seen = HashSet::new();
+    for s in add {
+        if !(-MAX_LAG_DAYS..=MAX_LAG_DAYS).contains(&s.lag_days) {
+            return Err(Error::Validation(format!(
+                "lag_days must be between -{MAX_LAG_DAYS} and {MAX_LAG_DAYS}"
+            )));
+        }
+        if !seen.insert(s.task.to_string()) {
+            return Err(Error::Validation(format!(
+                "{} is listed twice in the dependencies",
+                s.task
+            )));
+        }
+    }
+    if let Some(k) = remove.iter().find(|k| seen.contains(&k.to_string())) {
+        return Err(Error::Validation(format!(
+            "{k} is in both depends_on_add and depends_on_remove"
+        )));
+    }
+    Ok(())
+}
+
+fn entry(task: &str, dep_type: &str, lag_days: i64) -> Value {
+    json!({ "task": task, "type": dep_type, "lag_days": lag_days })
+}
+
+/// Removes, then adds, edges of task `id`; returns the diff's added and removed entries.
+pub(crate) fn apply(
+    conn: &Connection,
+    key: &TaskKey,
+    id: i64,
+    add: &[DepSpec],
+    remove: &[TaskKey],
+) -> Result<(Vec<Value>, Vec<Value>), Error> {
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    for k in remove {
+        let pred = find_task(conn, k)?;
+        if let Some((t, lag)) = store::deps::get(conn, id, pred.id)? {
+            store::deps::delete(conn, id, pred.id)?;
+            removed.push(entry(&pred.key, &t, lag));
+        }
+    }
+    if add.is_empty() {
+        return Ok((added, removed));
+    }
+    let family = family(conn, id)?;
+    let mut graph = Graph::from_edges(&store::deps::all_edges(conn)?);
+    for s in add {
+        let pred = find_task(conn, &s.task)?;
+        if pred.archived_at.is_some() {
+            return Err(Error::Validation(format!(
+                "{} is archived; unarchive it before depending on it",
+                pred.key
+            )));
+        }
+        if family.contains(&pred.id) {
+            return Err(Error::Validation(format!(
+                "{key} and {} are parent and subtask; they cannot depend on each other",
+                pred.key
+            )));
+        }
+        if let Some(path) = graph.cycle_if_added(id, pred.id) {
+            return Err(cycle_error(conn, &path));
+        }
+        let (t, lag) = (s.dep_type.as_str(), s.lag_days);
+        match store::deps::get(conn, id, pred.id)? {
+            Some((old_t, old_lag)) if old_t == t && old_lag == lag => continue,
+            Some((old_t, old_lag)) => removed.push(entry(&pred.key, &old_t, old_lag)),
+            None => graph.add(id, pred.id),
+        }
+        store::deps::upsert(conn, id, pred.id, t, lag)?;
+        added.push(entry(&pred.key, t, lag));
+    }
+    Ok((added, removed))
+}
+
+/// Ancestors and descendants of `id`; a task may not depend on any of them.
+fn family(conn: &Connection, id: i64) -> Result<HashSet<i64>, Error> {
+    let mut ids: HashSet<i64> = store::tasks::descendant_ids(conn, id)?
+        .into_iter()
+        .collect();
+    let mut cur = store::tasks::get_by_id(conn, id)?.ok_or_else(|| vanished(id))?;
+    while let Some(pid) = cur.parent_id {
+        if !ids.insert(pid) {
+            break;
+        }
+        cur = store::tasks::get_by_id(conn, pid)?.ok_or_else(|| vanished(pid))?;
+    }
+    Ok(ids)
+}
+
+fn cycle_error(conn: &Connection, path: &[i64]) -> Error {
+    let keys: Result<Vec<String>, Error> = path
+        .iter()
+        .map(|&i| {
+            store::tasks::get_by_id(conn, i)?
+                .map(|r| r.key)
+                .ok_or_else(|| vanished(i))
+        })
+        .collect();
+    match keys {
+        Ok(keys) => Error::Cycle(format!(
+            "adding this dependency would create a cycle: {} (A -> B means A depends on B)",
+            keys.join(" -> ")
+        )),
+        Err(e) => e,
+    }
+}

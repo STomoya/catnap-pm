@@ -1,0 +1,47 @@
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::core::Error;
+
+/// Every edge as `(task_id, depends_on_id)`.
+pub(crate) fn all_edges(conn: &Connection) -> Result<Vec<(i64, i64)>, Error> {
+    let mut st = conn.prepare("SELECT task_id, depends_on_id FROM dependencies")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The edge's type and lag, if it exists.
+pub(crate) fn get(
+    conn: &Connection,
+    task_id: i64,
+    dep_id: i64,
+) -> Result<Option<(String, i64)>, Error> {
+    Ok(conn
+        .query_row(
+            "SELECT type, lag_days FROM dependencies WHERE task_id = ?1 AND depends_on_id = ?2",
+            [task_id, dep_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+pub(crate) fn upsert(
+    conn: &Connection,
+    task_id: i64,
+    dep_id: i64,
+    dep_type: &str,
+    lag: i64,
+) -> Result<(), Error> {
+    conn.execute(
+        "INSERT INTO dependencies (task_id, depends_on_id, type, lag_days) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (task_id, depends_on_id) DO UPDATE SET type = excluded.type, lag_days = excluded.lag_days",
+        params![task_id, dep_id, dep_type, lag],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn delete(conn: &Connection, task_id: i64, dep_id: i64) -> Result<bool, Error> {
+    Ok(conn.execute(
+        "DELETE FROM dependencies WHERE task_id = ?1 AND depends_on_id = ?2",
+        [task_id, dep_id],
+    )? > 0)
+}

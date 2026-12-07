@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod calendar;
+pub mod deps;
 pub mod documents;
 pub mod error;
 pub mod events;
