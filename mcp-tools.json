@@ -361,7 +361,7 @@
     },
     {
       "name": "update_task",
-      "description": "Change any subset of a task's fields. Omitted fields are untouched; null clears a nullable field (dates, parent, estimate). Pass expected_revision to fail instead of overwriting a concurrent edit; it is required when add_actual_minutes is present. Returns the new revision, so you can chain another update without re-reading. Archiving a task also archives its subtasks; unarchiving restores those archived with it. Rejects dependency and parent cycles.",
+      "description": "Change any subset of a task's fields. Omitted fields are untouched; null clears a nullable field (dates, parent, estimate). Pass expected_revision to fail instead of overwriting a concurrent edit; it is required when add_actual_minutes is present. Returns the new revision, so you can chain another update without re-reading. Archiving a task also archives its subtasks; unarchiving restores those archived with it. Rejects dependency and parent cycles. `changed` lists other tasks this update also modified (shifted dependents, cascaded subtasks); it is empty for an edit that touches only this task.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
