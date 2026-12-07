@@ -2,6 +2,7 @@ pub mod healthcheck;
 pub mod owner;
 pub mod seed;
 pub mod serve;
+pub mod service;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -52,11 +53,24 @@ pub enum Command {
     HashPassword,
     #[command(about = "Write an online backup of the database (mode 0600)")]
     Backup { path: PathBuf },
+    #[command(about = "Install or remove the macOS LaunchAgent")]
+    Service {
+        #[command(subcommand)]
+        action: ServiceCmd,
+    },
     #[command(hide = true)]
     Dev {
         #[command(subcommand)]
         action: DevCmd,
     },
+}
+
+#[derive(Subcommand)]
+pub enum ServiceCmd {
+    #[command(about = "Write and load ~/Library/LaunchAgents/dev.catnap.plist")]
+    Install,
+    #[command(about = "Unload and remove the LaunchAgent")]
+    Uninstall,
 }
 
 #[derive(Subcommand)]
@@ -97,6 +111,10 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::SetPassword) => set_password_cmd(&cfg).await,
         Some(Command::Backup { path }) => backup_cmd(&cfg, path).await,
         Some(Command::Healthcheck) => healthcheck::run(&cfg),
+        Some(Command::Service { action }) => match action {
+            ServiceCmd::Install => service::install(cli.config.as_deref()),
+            ServiceCmd::Uninstall => service::uninstall(),
+        },
         Some(Command::Dev {
             action: DevCmd::Seed { tasks },
         }) => {
