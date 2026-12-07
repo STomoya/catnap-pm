@@ -92,6 +92,11 @@ async fn seed_is_deterministic() {
         a.iter().any(|r| r.3.is_some()),
         "fixture should include subtasks"
     );
+    let c = raw(&db_path(&d1));
+    let count = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(count("SELECT count(*) FROM documents"), 200);
+    assert_eq!(count("SELECT count(*) FROM document_versions"), 50);
+    assert!(count("SELECT min(size) FROM documents") >= 2000);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
