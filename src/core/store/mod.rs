@@ -2,6 +2,7 @@
 
 mod events;
 mod migrate;
+pub(crate) mod projects;
 
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
