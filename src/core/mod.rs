@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod calendar;
+pub(crate) mod critical_path;
 pub mod deps;
 pub mod documents;
 pub mod error;
