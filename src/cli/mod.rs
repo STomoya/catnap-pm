@@ -110,7 +110,11 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::Backup { path }) => backup_cmd(&cfg, path).await,
         Some(Command::Healthcheck) => healthcheck::run(&cfg),
         Some(Command::Service { action }) => match action {
-            ServiceCmd::Install => service::install(config_file.as_deref()),
+            ServiceCmd::Install => {
+                let allow_any = cli.allow_any_interface
+                    || env("CATNAP_ALLOW_ANY_INTERFACE").as_deref() == Some("1");
+                service::install(config_file.as_deref(), allow_any)
+            }
             ServiceCmd::Uninstall => service::uninstall(),
         },
         Some(Command::Dev {

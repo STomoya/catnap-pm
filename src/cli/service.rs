@@ -5,7 +5,7 @@ use anyhow::{Context, bail};
 
 const LABEL: &str = "dev.catnap";
 
-pub fn install(config: Option<&Path>) -> anyhow::Result<()> {
+pub fn install(config: Option<&Path>, allow_any_interface: bool) -> anyhow::Result<()> {
     let home = macos_home()?;
     let config = config
         .map(std::fs::canonicalize)
@@ -16,7 +16,10 @@ pub fn install(config: Option<&Path>) -> anyhow::Result<()> {
     let agents = home.join("Library/LaunchAgents");
     std::fs::create_dir_all(&agents)?;
     let path = agents.join(format!("{LABEL}.plist"));
-    std::fs::write(&path, plist(&exe, config.as_deref(), &home))?;
+    std::fs::write(
+        &path,
+        plist(&exe, config.as_deref(), &home, allow_any_interface),
+    )?;
     launchctl(&["bootstrap", &gui_domain(), &path.to_string_lossy()])
 }
 
@@ -55,11 +58,15 @@ fn launchctl(args: &[&str]) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn plist(exe: &Path, config: Option<&Path>, home: &Path) -> String {
+// launchd does not pass the installing shell's flags or environment, so the plist must carry them.
+pub fn plist(exe: &Path, config: Option<&Path>, home: &Path, allow_any_interface: bool) -> String {
     let mut args = vec![exe.to_string_lossy().into_owned()];
     if let Some(c) = config {
         args.push("--config".into());
         args.push(c.to_string_lossy().into_owned());
+    }
+    if allow_any_interface {
+        args.push("--allow-any-interface".into());
     }
     args.push("serve".into());
     let args: String = args
@@ -113,6 +120,7 @@ mod tests {
             Path::new("/opt/catnap & co/catnap"),
             Some(Path::new("/Users/me/catnap.toml")),
             Path::new("/Users/me"),
+            false,
         );
         assert!(p.contains("<string>dev.catnap</string>"), "{p}");
         assert!(
@@ -138,14 +146,30 @@ mod tests {
             Path::new("/usr/local/bin/catnap"),
             None,
             Path::new("/Users/me"),
+            false,
         );
         assert!(!p.contains("--config"), "{p}");
+        assert!(!p.contains("--allow-any-interface"), "{p}");
+    }
+
+    #[test]
+    fn plist_carries_allow_any_interface() {
+        let p = plist(
+            Path::new("/usr/local/bin/catnap"),
+            None,
+            Path::new("/Users/me"),
+            true,
+        );
+        assert!(
+            p.contains("<string>--allow-any-interface</string>\n        <string>serve</string>"),
+            "{p}"
+        );
     }
 
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn non_macos_refuses() {
-        let e = install(None).unwrap_err().to_string();
+        let e = install(None, false).unwrap_err().to_string();
         assert!(e.contains("macOS only"), "{e}");
         assert!(uninstall().unwrap_err().to_string().contains("macOS only"));
     }
