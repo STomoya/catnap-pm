@@ -34,3 +34,29 @@ pub fn me() -> catnap::core::Ctx {
         actor: catnap::core::Actor::Me,
     }
 }
+
+pub async fn project(s: &Store, key: &str) {
+    catnap::core::projects::create_project(
+        s,
+        &me(),
+        catnap::core::projects::NewProject {
+            key: key.into(),
+            name: key.into(),
+            description: None,
+            default_repo: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+pub fn new_task(project: &str, title: &str) -> catnap::core::tasks::NewTask {
+    catnap::core::tasks::NewTask::new(
+        catnap::core::types::ProjectKey::parse(project).unwrap(),
+        title,
+    )
+}
+
+pub fn key(s: &str) -> catnap::core::types::TaskKey {
+    catnap::core::types::TaskKey::parse(s).unwrap()
+}

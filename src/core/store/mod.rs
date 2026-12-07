@@ -1,8 +1,11 @@
 //! The only module that contains SQL.
 
+pub(crate) mod comments;
 mod events;
+pub(crate) mod labels;
 mod migrate;
 pub(crate) mod projects;
+pub(crate) mod tasks;
 
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
