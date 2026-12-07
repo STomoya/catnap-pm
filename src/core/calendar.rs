@@ -13,6 +13,11 @@ pub fn add_days(date: Date, days: i64) -> Result<Date, Error> {
     })
 }
 
+/// Calendar days from `a` to `b`, negative when `b` is earlier.
+pub fn days_between(a: Date, b: Date) -> i64 {
+    i64::from(a.until(b).map_or(0, |s| s.get_days()))
+}
+
 /// Today's date in an IANA time zone, or the host's zone for `"system"`.
 pub fn today(tz: &str) -> Result<Date, Error> {
     let zone = if tz == "system" {
@@ -26,6 +31,13 @@ pub fn today(tz: &str) -> Result<Date, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_between_signs() {
+        let d = |s: &str| s.parse::<Date>().unwrap();
+        assert_eq!(days_between(d("2026-12-01"), d("2026-12-08")), 7);
+        assert_eq!(days_between(d("2026-12-08"), d("2026-12-01")), -7);
+    }
 
     #[test]
     fn add_days_crosses_months_and_years() {

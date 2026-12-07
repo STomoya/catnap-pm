@@ -3,6 +3,7 @@ pub mod calendar;
 pub mod documents;
 pub mod error;
 pub mod events;
+pub(crate) mod graph;
 pub mod idempotency;
 pub mod projects;
 pub mod search;
