@@ -1,5 +1,6 @@
 pub mod args;
 pub mod auth;
+pub mod bucket;
 pub mod catalog;
 pub mod errors;
 pub mod handler;
@@ -35,7 +36,7 @@ pub fn service(store: Store, cfg: &Config) -> Result<Router, Error> {
     Ok(Router::new()
         .fallback_service(svc)
         .layer(axum::middleware::from_fn_with_state(
-            store,
+            auth::AuthState::new(store, cfg.auth.token_failures_per_minute),
             auth::require_bearer,
         )))
 }
