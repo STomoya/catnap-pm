@@ -9,9 +9,10 @@ use common::{db_path, raw, store};
 
 async fn spawn_server() -> (tempfile::TempDir, SocketAddr) {
     let (d, s) = store();
+    let app = web::router(s, &common::mcp::config(&d, &[])).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, web::router(s)).await });
+    tokio::spawn(async move { axum::serve(listener, app).await });
     (d, addr)
 }
 
@@ -45,7 +46,7 @@ async fn healthz_ok() {
 async fn healthcheck_probe() {
     let (_d, addr) = spawn_server().await;
     assert!(
-        tokio::task::spawn_blocking(move || healthcheck::probe(addr))
+        tokio::task::spawn_blocking(move || healthcheck::probe(addr, "localhost"))
             .await
             .unwrap()
     );
@@ -54,7 +55,7 @@ async fn healthcheck_probe() {
         .local_addr()
         .unwrap();
     assert!(
-        !tokio::task::spawn_blocking(move || healthcheck::probe(closed))
+        !tokio::task::spawn_blocking(move || healthcheck::probe(closed, "localhost"))
             .await
             .unwrap()
     );
@@ -91,4 +92,29 @@ async fn seed_is_deterministic() {
         a.iter().any(|r| r.3.is_some()),
         "fixture should include subtasks"
     );
+    let c = raw(&db_path(&d1));
+    let count = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(count("SELECT count(*) FROM documents"), 200);
+    assert_eq!(count("SELECT count(*) FROM document_versions"), 50);
+    assert!(count("SELECT min(size) FROM documents") >= 2000);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn healthcheck_with_custom_hosts() {
+    let (d, s) = store();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let cfg = common::mcp::config(
+        &d,
+        &[
+            ("CATNAP_BIND", addr.as_str()),
+            ("CATNAP_ALLOWED_HOSTS", "catnap.test"),
+        ],
+    );
+    let app = web::router(s, &cfg).unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let result = tokio::task::spawn_blocking(move || healthcheck::run(&cfg))
+        .await
+        .unwrap();
+    assert!(result.is_ok(), "{result:?}");
 }

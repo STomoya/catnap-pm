@@ -4,15 +4,18 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::core::events::Diff;
+use crate::core::idempotency::{self, Idem, Replayable};
 use crate::core::store::tasks::{InsertTask, TaskRow};
 use crate::core::store::{self, Store, Tx};
 use crate::core::types::{ProjectKey, Status, TaskKey, now_utc, parse_date};
 use crate::core::{Ctx, Error};
 
+pub use crate::core::task_list::{Sort, TaskFilter, TaskListItem, TaskPage, TaskQuery, list_tasks};
+
 const MAX_TITLE_CHARS: usize = 300;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_LABEL_CHARS: usize = 50;
-const MAX_NOTE_CHARS: usize = 500;
+pub(crate) const MAX_NOTE_CHARS: usize = 500;
 const MAX_COMMENTS_LIMIT: u32 = 100;
 
 /// `{done, total}` over a task's direct, non-archived, non-cancelled subtasks.
@@ -108,39 +111,75 @@ impl NewTask {
 
 /// Creates a task with the next key in its project and records one `create` event.
 pub async fn create_task(store: &Store, ctx: &Ctx, input: NewTask) -> Result<Task, Error> {
-    validate_title(&input.title)?;
-    validate_body("body", input.body.as_deref().unwrap_or_default())?;
-    let priority = validate_priority(input.priority.unwrap_or(2))?;
-    validate_estimate(input.estimate_minutes)?;
-    let start = input
-        .start_date
-        .as_deref()
-        .map(|s| parse_date("start_date", s))
-        .transpose()?;
-    let due = input
-        .due_date
-        .as_deref()
-        .map(|s| parse_date("due_date", s))
-        .transpose()?;
-    check_date_order(start, due)?;
-    let labels = normalize_labels(&input.labels)?;
-    if let Some(parent) = &input.parent
-        && parent.project != input.project
-    {
-        return Err(Error::Validation(format!(
-            "parent {parent} must be in project {}",
-            input.project
-        )));
-    }
+    let v = ValidNewTask::new(input)?;
+    store.write(ctx, move |tx| create_in_tx(tx, &v)).await
+}
+
+/// [`create_task`] guarded by an idempotency key.
+pub async fn create_task_idem(
+    store: &Store,
+    ctx: &Ctx,
+    input: NewTask,
+    idem: Idem,
+) -> Result<Replayable<Task>, Error> {
+    let v = ValidNewTask::new(input)?;
     store
         .write(ctx, move |tx| {
-            let id = insert_task(tx, &input, priority, start, due, &labels)?;
-            let row = store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?;
-            let task = load_task(tx.conn(), row)?;
-            tx.event("task", id, "create", Some(&create_diff(&task)), None)?;
-            Ok(task)
+            idempotency::run(tx, &idem, |tx| create_in_tx(tx, &v))
         })
         .await
+}
+
+struct ValidNewTask {
+    input: NewTask,
+    priority: u8,
+    start: Option<Date>,
+    due: Option<Date>,
+    labels: Vec<String>,
+}
+
+impl ValidNewTask {
+    fn new(input: NewTask) -> Result<ValidNewTask, Error> {
+        validate_title(&input.title)?;
+        validate_body("body", input.body.as_deref().unwrap_or_default())?;
+        let priority = validate_priority(input.priority.unwrap_or(2))?;
+        validate_estimate(input.estimate_minutes)?;
+        let start = input
+            .start_date
+            .as_deref()
+            .map(|s| parse_date("start_date", s))
+            .transpose()?;
+        let due = input
+            .due_date
+            .as_deref()
+            .map(|s| parse_date("due_date", s))
+            .transpose()?;
+        check_date_order(start, due)?;
+        let labels = normalize_labels(&input.labels)?;
+        if let Some(parent) = &input.parent
+            && parent.project != input.project
+        {
+            return Err(Error::Validation(format!(
+                "parent {parent} must be in project {}",
+                input.project
+            )));
+        }
+        Ok(ValidNewTask {
+            input,
+            priority,
+            start,
+            due,
+            labels,
+        })
+    }
+}
+
+fn create_in_tx(tx: &mut Tx, v: &ValidNewTask) -> Result<Task, Error> {
+    let id = insert_task(tx, &v.input, v.priority, v.start, v.due, &v.labels)?;
+    let row = store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?;
+    let task = load_task(tx.conn(), row)?;
+    tx.event("task", id, "create", Some(&create_diff(&task)), None)?;
+    Ok(task)
 }
 
 fn insert_task(
@@ -256,21 +295,44 @@ pub async fn add_comment(
     key: &TaskKey,
     body: String,
 ) -> Result<Comment, Error> {
-    if body.trim().is_empty() {
-        return Err(Error::Validation("comment body must not be empty".into()));
-    }
-    validate_body("comment body", &body)?;
+    validate_comment(&body)?;
+    let key = key.clone();
+    store
+        .write(ctx, move |tx| comment_in_tx(tx, &key, &body))
+        .await
+}
+
+/// [`add_comment`] guarded by an idempotency key.
+pub async fn add_comment_idem(
+    store: &Store,
+    ctx: &Ctx,
+    key: &TaskKey,
+    body: String,
+    idem: Idem,
+) -> Result<Replayable<Comment>, Error> {
+    validate_comment(&body)?;
     let key = key.clone();
     store
         .write(ctx, move |tx| {
-            let row = find_task(tx.conn(), &key)?;
-            let comment = store::comments::insert(tx.conn(), row.id, &body, tx.actor())?;
-            let mut d = Diff::default();
-            d.field("task", &None, &Some(key.to_string()));
-            tx.event("comment", comment.id, "create", Some(&d), None)?;
-            Ok(comment)
+            idempotency::run(tx, &idem, |tx| comment_in_tx(tx, &key, &body))
         })
         .await
+}
+
+fn validate_comment(body: &str) -> Result<(), Error> {
+    if body.trim().is_empty() {
+        return Err(Error::Validation("comment body must not be empty".into()));
+    }
+    validate_body("comment body", body)
+}
+
+fn comment_in_tx(tx: &mut Tx, key: &TaskKey, body: &str) -> Result<Comment, Error> {
+    let row = find_task(tx.conn(), key)?;
+    let comment = store::comments::insert(tx.conn(), row.id, body, tx.actor())?;
+    let mut d = Diff::default();
+    d.field("task", &None, &Some(key.to_string()));
+    tx.event("comment", comment.id, "create", Some(&d), None)?;
+    Ok(comment)
 }
 
 pub(crate) fn find_task(conn: &Connection, key: &TaskKey) -> Result<TaskRow, Error> {

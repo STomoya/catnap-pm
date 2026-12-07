@@ -11,7 +11,13 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 pub fn run(cfg: &Config) -> anyhow::Result<()> {
     let bind: SocketAddr = cfg.server.bind.parse().context("parsing bind address")?;
     let addr = target(bind);
-    if probe(addr) {
+    // The Host allowlist covers /healthz too, so probe with a host the server accepts.
+    let host = cfg
+        .server
+        .allowed_hosts
+        .first()
+        .map_or("localhost", String::as_str);
+    if probe(addr, host) {
         return Ok(());
     }
     bail!("GET /healthz on {addr} did not answer ok")
@@ -27,8 +33,8 @@ pub fn target(bind: SocketAddr) -> SocketAddr {
     SocketAddr::new(ip, bind.port())
 }
 
-pub fn probe(addr: SocketAddr) -> bool {
-    request(addr).is_ok_and(|resp| {
+pub fn probe(addr: SocketAddr, host: &str) -> bool {
+    request(addr, host).is_ok_and(|resp| {
         let ok_status = resp.starts_with("HTTP/1.1 200") || resp.starts_with("HTTP/1.0 200");
         ok_status
             && resp
@@ -37,11 +43,11 @@ pub fn probe(addr: SocketAddr) -> bool {
     })
 }
 
-fn request(addr: SocketAddr) -> std::io::Result<String> {
+fn request(addr: SocketAddr, host: &str) -> std::io::Result<String> {
     let mut stream = TcpStream::connect_timeout(&addr, TIMEOUT)?;
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
-    stream.write_all(b"GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+    write!(stream, "GET /healthz HTTP/1.0\r\nHost: {host}\r\n\r\n")?;
     let mut resp = String::new();
     stream.take(4096).read_to_string(&mut resp)?;
     Ok(resp)

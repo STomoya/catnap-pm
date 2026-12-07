@@ -1,5 +1,6 @@
-use jiff::ToSpan;
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan};
 
 use crate::core::Error;
 
@@ -10,6 +11,16 @@ pub fn add_days(date: Date, days: i64) -> Result<Date, Error> {
             "{date} plus {days} days is out of the supported date range"
         ))
     })
+}
+
+/// Today's date in an IANA time zone, or the host's zone for `"system"`.
+pub fn today(tz: &str) -> Result<Date, Error> {
+    let zone = if tz == "system" {
+        TimeZone::system()
+    } else {
+        TimeZone::get(tz).map_err(|e| Error::Internal(format!("time zone {tz:?}: {e}")))?
+    };
+    Ok(Timestamp::now().to_zoned_datetime(zone).date())
 }
 
 #[cfg(test)]

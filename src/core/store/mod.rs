@@ -2,10 +2,15 @@
 
 pub(crate) mod auth;
 pub(crate) mod comments;
+pub(crate) mod documents;
 mod events;
+pub(crate) mod filter;
+pub(crate) mod fts;
+pub(crate) mod idempotency;
 pub(crate) mod labels;
 mod migrate;
 pub(crate) mod projects;
+pub(crate) mod search;
 pub(crate) mod tasks;
 
 use std::fs::{DirBuilder, OpenOptions};

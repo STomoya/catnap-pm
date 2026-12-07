@@ -3,8 +3,8 @@ use tokio::net::TcpListener;
 
 use crate::cli::open_opts;
 use crate::config::Config;
-use crate::core::auth;
 use crate::core::store::Store;
+use crate::core::{auth, idempotency};
 use crate::web;
 
 pub async fn run(cfg: &Config) -> anyhow::Result<()> {
@@ -15,14 +15,27 @@ pub async fn run(cfg: &Config) -> anyhow::Result<()> {
     if let Some(phc) = &cfg.auth.password_hash {
         auth::bootstrap_password(&store, phc).await?;
     }
+    spawn_idempotency_purge(store.clone());
     let listener = TcpListener::bind(&cfg.server.bind)
         .await
         .with_context(|| format!("binding {}", cfg.server.bind))?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    axum::serve(listener, web::router(store))
+    axum::serve(listener, web::router(store, cfg)?)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
+}
+
+fn spawn_idempotency_purge(store: Store) {
+    tokio::spawn(async move {
+        let mut every_hour = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            every_hour.tick().await;
+            if let Err(e) = idempotency::purge_expired(&store).await {
+                tracing::warn!("purging expired idempotency keys failed: {e}");
+            }
+        }
+    });
 }
 
 async fn shutdown_signal() {

@@ -60,7 +60,8 @@ pub(crate) struct UpdateTask<'a> {
     pub archived_at: Option<&'a str>,
 }
 
-const SELECT: &str = "SELECT t.id, t.parent_id, t.key, p.key, pt.key, t.revision, t.title,
+pub(crate) const SELECT: &str =
+    "SELECT t.id, t.parent_id, t.key, p.key, pt.key, t.revision, t.title,
        t.body, t.status, t.priority, t.sort_order, t.is_milestone, t.start_date, t.due_date,
        t.baseline_start, t.baseline_end, t.estimate_minutes, t.actual_minutes, t.created_by,
        t.created_at, t.updated_at, t.completed_at, t.archived_at
@@ -204,7 +205,7 @@ pub(crate) fn descendant_ids(conn: &Connection, id: i64) -> Result<Vec<i64>, Err
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn row(r: &Row) -> rusqlite::Result<TaskRow> {
+pub(crate) fn row(r: &Row) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
         id: r.get(0)?,
         parent_id: r.get(1)?,

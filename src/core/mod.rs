@@ -1,9 +1,13 @@
 pub mod auth;
 pub mod calendar;
+pub mod documents;
 pub mod error;
 pub mod events;
+pub mod idempotency;
 pub mod projects;
+pub mod search;
 pub mod store;
+pub mod task_list;
 pub mod tasks;
 pub mod types;
 

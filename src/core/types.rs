@@ -135,9 +135,22 @@ pub fn parse_date(field: &str, s: &str) -> Result<jiff::civil::Date, Error> {
 
 /// The current UTC time in the stored format, e.g. `2026-12-02T09:30:00.000Z`.
 pub fn now_utc() -> String {
-    jiff::Timestamp::now()
-        .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string()
+    utc_string(jiff::Timestamp::now())
+}
+
+/// The timestamp format used in every `*_at` column, so strings compare in time order.
+pub fn utc_string(t: jiff::Timestamp) -> String {
+    t.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+/// For `Option<Option<T>>` fields: distinguishes an absent field (`None`) from `null` (`Some(None)`).
+/// Use with `#[serde(default, deserialize_with = "deserialize_some")]`.
+pub fn deserialize_some<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(d).map(Some)
 }
 
 #[cfg(test)]
