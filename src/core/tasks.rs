@@ -15,7 +15,7 @@ pub use crate::core::task_list::{Sort, TaskFilter, TaskListItem, TaskPage, TaskQ
 const MAX_TITLE_CHARS: usize = 300;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_LABEL_CHARS: usize = 50;
-const MAX_NOTE_CHARS: usize = 500;
+pub(crate) const MAX_NOTE_CHARS: usize = 500;
 const MAX_COMMENTS_LIMIT: u32 = 100;
 
 /// `{done, total}` over a task's direct, non-archived, non-cancelled subtasks.

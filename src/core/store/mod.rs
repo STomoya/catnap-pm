@@ -2,6 +2,7 @@
 
 pub(crate) mod auth;
 pub(crate) mod comments;
+pub(crate) mod documents;
 mod events;
 pub(crate) mod filter;
 pub(crate) mod fts;
