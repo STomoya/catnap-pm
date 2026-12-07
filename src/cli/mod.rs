@@ -1,0 +1,165 @@
+pub mod owner;
+
+use std::io::Write;
+use std::path::PathBuf;
+
+use anyhow::{Context, bail};
+use clap::{Parser, Subcommand};
+
+use crate::config::{self, Config};
+use crate::core::auth::{self, Scope};
+use crate::core::store::{OpenOpts, Store};
+
+// v1 has exactly one user, seeded by the initial migration.
+const OWNER_USER_ID: i64 = 1;
+
+#[derive(Parser)]
+#[command(
+    name = "catnap",
+    version,
+    about = "Lightweight personal project management server"
+)]
+pub struct Cli {
+    #[arg(
+        long,
+        global = true,
+        help = "Path to catnap.toml (or set CATNAP_CONFIG)"
+    )]
+    pub config: Option<PathBuf>,
+    #[arg(long, global = true, help = "Allow binding 0.0.0.0 or [::]")]
+    pub allow_any_interface: bool,
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    #[command(about = "Mint, list, and revoke API tokens")]
+    Token {
+        #[command(subcommand)]
+        action: TokenCmd,
+    },
+    #[command(about = "Set the web UI password")]
+    SetPassword,
+    #[command(about = "Print an argon2id hash of a password; touches no database")]
+    HashPassword,
+    #[command(about = "Write an online backup of the database (mode 0600)")]
+    Backup { path: PathBuf },
+}
+
+#[derive(Subcommand)]
+pub enum TokenCmd {
+    #[command(about = "Mint a token; the plaintext is shown once")]
+    Create {
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "write", value_parser = ["read", "write"])]
+        scope: String,
+    },
+    #[command(about = "List tokens")]
+    List,
+    #[command(about = "Revoke a token by name")]
+    Revoke { name: String },
+}
+
+pub async fn run(cli: Cli) -> anyhow::Result<()> {
+    if matches!(cli.command, Some(Command::HashPassword)) {
+        return hash_password_cmd();
+    }
+    let cfg = config::load(
+        cli.config.as_deref(),
+        &|k| std::env::var(k).ok(),
+        cli.allow_any_interface,
+    )?;
+    match cli.command {
+        Some(Command::Token { action }) => token_cmd(&cfg, action).await,
+        Some(Command::SetPassword) => set_password_cmd(&cfg).await,
+        Some(Command::Backup { path }) => backup_cmd(&cfg, path).await,
+        Some(Command::HashPassword) | None => bail!("no command given; see catnap --help"),
+    }
+}
+
+// Maintenance commands refuse to run as a user who does not own the database.
+pub fn open_maintenance_store(cfg: &Config) -> anyhow::Result<Store> {
+    let db = cfg.db_path();
+    owner::check(&db)?;
+    Store::open(&db, open_opts(cfg)).with_context(|| format!("opening {}", db.display()))
+}
+
+pub fn open_opts(cfg: &Config) -> OpenOpts {
+    OpenOpts {
+        first_run_timezone: cfg.server.timezone.clone(),
+    }
+}
+
+async fn token_cmd(cfg: &Config, action: TokenCmd) -> anyhow::Result<()> {
+    let store = open_maintenance_store(cfg)?;
+    match action {
+        TokenCmd::Create { name, scope } => {
+            let t = auth::create_token(&store, OWNER_USER_ID, &name, Scope::parse(&scope)?).await?;
+            out(&format!(
+                "{}\n\nToken {:?} ({} scope). Store it now; it is not shown again.",
+                t.plaintext,
+                t.info.name,
+                t.info.scope.as_str()
+            ))
+        }
+        TokenCmd::List => token_list(&store).await,
+        TokenCmd::Revoke { name } => {
+            auth::revoke_token(&store, OWNER_USER_ID, &name).await?;
+            out(&format!("Revoked token {name:?}."))
+        }
+    }
+}
+
+async fn token_list(store: &Store) -> anyhow::Result<()> {
+    let mut text = format!(
+        "{:<40} {:<12} {:<5} {:<24} {:<24} REVOKED",
+        "NAME", "PREFIX", "SCOPE", "CREATED", "LAST USED"
+    );
+    for t in auth::list_tokens(store, OWNER_USER_ID).await? {
+        text.push_str(&format!(
+            "\n{:<40} {:<12} {:<5} {:<24} {:<24} {}",
+            t.name,
+            t.prefix,
+            t.scope.as_str(),
+            t.created_at,
+            t.last_used_at.as_deref().unwrap_or("-"),
+            t.revoked_at.as_deref().unwrap_or("-")
+        ));
+    }
+    out(&text)
+}
+
+async fn set_password_cmd(cfg: &Config) -> anyhow::Result<()> {
+    let store = open_maintenance_store(cfg)?;
+    let phc = auth::hash_password(&prompt_new_password()?)?;
+    auth::set_password(&store, OWNER_USER_ID, phc).await?;
+    out("Password updated.")
+}
+
+fn hash_password_cmd() -> anyhow::Result<()> {
+    out(&auth::hash_password(&prompt_new_password()?)?)
+}
+
+async fn backup_cmd(cfg: &Config, path: PathBuf) -> anyhow::Result<()> {
+    let store = open_maintenance_store(cfg)?;
+    store.backup_to(&path).await?;
+    out(&format!("Backup written to {}.", path.display()))
+}
+
+fn prompt_new_password() -> anyhow::Result<String> {
+    let first = rpassword::prompt_password("New password: ")?;
+    if first.is_empty() {
+        bail!("the password must not be empty");
+    }
+    if rpassword::prompt_password("Repeat password: ")? != first {
+        bail!("the passwords do not match");
+    }
+    Ok(first)
+}
+
+fn out(text: &str) -> anyhow::Result<()> {
+    writeln!(std::io::stdout().lock(), "{text}")?;
+    Ok(())
+}

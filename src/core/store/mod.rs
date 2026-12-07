@@ -1,5 +1,6 @@
 //! The only module that contains SQL.
 
+pub(crate) mod auth;
 pub(crate) mod comments;
 mod events;
 pub(crate) mod labels;
@@ -116,6 +117,31 @@ impl Store {
         })
         .await
         .map_err(|e| Error::Internal(e.to_string()))?
+    }
+}
+
+impl Store {
+    /// Writes a consistent copy of the database to `dest` with mode 0600; refuses an existing path.
+    pub async fn backup_to(&self, dest: &Path) -> Result<(), Error> {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(dest)
+            .map_err(|e| {
+                Error::Internal(format!("creating backup file {}: {e}", dest.display()))
+            })?;
+        let dest = dest.to_path_buf();
+        self.read(move |src| {
+            let mut out = Connection::open(&dest)?;
+            rusqlite::backup::Backup::new(src, &mut out)?.run_to_completion(
+                256,
+                Duration::from_millis(5),
+                None,
+            )?;
+            Ok(())
+        })
+        .await
     }
 }
 
