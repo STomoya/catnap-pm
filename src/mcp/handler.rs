@@ -17,13 +17,14 @@ use crate::core::auth::Scope;
 use crate::core::documents::{self, DeleteDoc, WriteDoc};
 use crate::core::idempotency::{Idem, Replayable};
 use crate::core::projects::{self, NewProject};
+use crate::core::search::{self, SearchQuery};
 use crate::core::store::Store;
 use crate::core::tasks::{self, NewTask, TaskPatch, TaskQuery};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::mcp::args::{
     AddCommentArgs, CreateProjectArgs, CreateTaskArgs, DeleteDocumentArgs, GetTaskArgs,
-    ListDocumentsArgs, ListProjectsArgs, ListTasksArgs, ReadDocumentArgs, UpdateTaskArgs,
-    WriteDocumentArgs, parse_args, reject_dependencies,
+    ListDocumentsArgs, ListProjectsArgs, ListTasksArgs, ReadDocumentArgs, SearchArgs,
+    UpdateTaskArgs, WriteDocumentArgs, parse_args, reject_dependencies,
 };
 use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
@@ -158,6 +159,17 @@ impl CatnapMcp {
                     note: a.note,
                 };
                 to_value(documents::delete_document(&self.store, ctx, d).await?)
+            }
+            "search" => {
+                let a: SearchArgs = parse_args(args)?;
+                let q = SearchQuery {
+                    query: a.query,
+                    project: a.project.as_deref().map(ProjectKey::parse).transpose()?,
+                    include_archived: a.include_archived,
+                    limit: a.limit,
+                    kinds: a.kinds,
+                };
+                Ok(json!({ "results": search::search(&self.store, q).await? }))
             }
             "get_task" => get_task(&self.store, parse_args(args)?).await,
             "create_task" => {

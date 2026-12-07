@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::core::Error;
 use crate::core::projects::ProjectStatus;
+use crate::core::search::Kind;
 use crate::core::tasks::{Sort, TaskFilter};
 use crate::core::types::{Status, deserialize_some};
 
@@ -186,4 +187,21 @@ pub struct DeleteDocumentArgs {
     pub path: String,
     pub expected_revision: Option<i64>,
     pub note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchArgs {
+    pub query: String,
+    pub project: Option<String>,
+    #[serde(default)]
+    pub include_archived: bool,
+    #[serde(default = "twenty")]
+    pub limit: u32,
+    #[serde(default)]
+    pub kinds: Vec<Kind>,
+}
+
+fn twenty() -> u32 {
+    20
 }

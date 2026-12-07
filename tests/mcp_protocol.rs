@@ -55,6 +55,14 @@ async fn tools_list_has_the_twelve() {
     want.sort();
     assert_eq!(names, want);
     assert!(want.iter().all(|n| in_spec.contains(&n.as_str())));
+    // M2 serves every spec tool except those whose milestones haven't landed yet.
+    let mut deferred: Vec<String> = in_spec
+        .iter()
+        .filter(|n| !["get_schedule", "link_github"].contains(n))
+        .map(|n| n.to_string())
+        .collect();
+    deferred.sort();
+    assert_eq!(want, deferred);
     for t in &tools {
         assert_eq!(t["annotations"]["destructiveHint"], json!(false), "{t}");
     }

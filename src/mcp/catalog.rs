@@ -18,6 +18,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "read_document",
     "write_document",
     "delete_document",
+    "search",
 ];
 
 const TOOLS_JSON: &str = include_str!("../../mcp-tools.json");
