@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::sync::Arc;
+use std::time::Instant;
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ListToolsResult,
@@ -15,7 +16,7 @@ use crate::core::Ctx;
 use crate::core::Error;
 use crate::core::auth::Scope;
 use crate::core::documents::{self, DeleteDoc, WriteDoc};
-use crate::core::idempotency::{Idem, Replayable};
+use crate::core::idempotency::{Idem, Replayable, request_hash};
 use crate::core::projects::{self, NewProject};
 use crate::core::search::{self, SearchQuery};
 use crate::core::store::Store;
@@ -30,6 +31,7 @@ use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
 use crate::mcp::classify::Call;
 use crate::mcp::errors::tool_error;
+use crate::mcp::guard::LoopGuard;
 
 /// The MCP tool handler: maps arguments onto core calls and core results onto tool results.
 #[derive(Clone)]
@@ -37,6 +39,7 @@ pub struct CatnapMcp {
     pub store: Store,
     pub catalog: Arc<Catalog>,
     pub documents: Arc<config::Documents>,
+    pub guard: Arc<LoopGuard>,
 }
 
 impl ServerHandler for CatnapMcp {
@@ -73,7 +76,7 @@ impl ServerHandler for CatnapMcp {
             (Some(caller), Some(call)) => match self.recheck(&caller, &call, &request.name) {
                 Ok(()) => {
                     let args = Value::Object(request.arguments.unwrap_or_default());
-                    self.dispatch(&caller, &request.name, args).await
+                    self.guarded(&caller, &request.name, args).await
                 }
                 Err(e) => Err(e),
             },
@@ -102,6 +105,29 @@ impl CatnapMcp {
             return Err(Error::Forbidden);
         }
         Ok(())
+    }
+
+    async fn guarded(&self, caller: &Caller, name: &str, args: Value) -> Result<Value, Error> {
+        let actor = caller.ctx.actor.to_string();
+        let write = self.catalog.is_write(name).unwrap_or(true);
+        let hash = request_hash(name, &args);
+        if let Err(e) = self
+            .guard
+            .before_call(&actor, name, &hash, write, Instant::now())
+        {
+            tracing::warn!(
+                actor,
+                tool = name,
+                code = e.code(),
+                "loop guard rejected a call"
+            );
+            return Err(e);
+        }
+        let result = self.dispatch(caller, name, args).await;
+        let code = result.as_ref().err().map(Error::code);
+        self.guard
+            .after_call(&actor, name, &hash, write, code, Instant::now());
+        result
     }
 
     pub async fn dispatch(&self, caller: &Caller, name: &str, args: Value) -> Result<Value, Error> {

@@ -90,3 +90,39 @@ async fn buckets_are_per_actor() {
     let (st, _) = call(&r, &b, "create_project", project_args("CC")).await;
     assert_eq!(st, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn repeated_errors_message() {
+    let (_d, _s, r, t) = app().await;
+    for _ in 0..5 {
+        let (_, v) = call(&r, &t, "get_task", json!({"task":"CAT-404"})).await;
+        assert_eq!(tool_err(&v)["error"], "not_found");
+    }
+    let (_, v) = call(&r, &t, "get_task", json!({"task":"CAT-404"})).await;
+    let e = tool_err(&v);
+    assert_eq!(e["error"], "repeated_errors");
+    assert_eq!(
+        e["message"],
+        "The same error has occurred repeatedly. Stop retrying this call and report the problem to the user."
+    );
+}
+
+#[tokio::test]
+async fn loop_detected_via_mcp() {
+    let (d, _s, r, t) = app().await;
+    let (_, v) = call(&r, &t, "create_project", project_args("CAT")).await;
+    tool_ok(&v);
+    let (_, v) = call(&r, &t, "create_task", json!({"project":"CAT","title":"x"})).await;
+    tool_ok(&v);
+    let args = json!({"task":"CAT-1","body":"same again"});
+    for _ in 0..5 {
+        let (_, v) = call(&r, &t, "add_comment", args.clone()).await;
+        tool_ok(&v);
+    }
+    let (_, v) = call(&r, &t, "add_comment", args).await;
+    assert_eq!(tool_err(&v)["error"], "loop_detected");
+    let comments: i64 = raw(&d.path().join("catnap.db"))
+        .query_row("SELECT count(*) FROM comments", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(comments, 5);
+}

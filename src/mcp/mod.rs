@@ -23,14 +23,16 @@ use crate::mcp::handler::CatnapMcp;
 pub fn service(store: Store, cfg: &Config) -> Result<Router, Error> {
     let catalog = Arc::new(Catalog::load()?);
     let max_body = usize::try_from(cfg.server.max_body_bytes).unwrap_or(usize::MAX);
+    let guard = Arc::new(guard::LoopGuard::new(&cfg.limits));
     let handler = CatnapMcp {
         store: store.clone(),
         catalog: catalog.clone(),
         documents: Arc::new(cfg.documents.clone()),
+        guard: guard.clone(),
     };
     let classify_state = classify::ClassifyState {
         catalog,
-        guard: Arc::new(guard::LoopGuard::new(&cfg.limits)),
+        guard,
         max_body,
     };
     let mut sdk = StreamableHttpServerConfig::default();
