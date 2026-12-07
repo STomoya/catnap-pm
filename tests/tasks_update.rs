@@ -493,3 +493,35 @@ async fn status_done_sets_completed_at_and_back_clears() {
     let w = upd(&s, "CAT-1", st(Status::Todo)).await.unwrap();
     assert!(w.task.completed_at.is_none());
 }
+
+#[tokio::test]
+async fn note_limited_to_500_characters() {
+    let (_d, s) = setup().await;
+    mk(&s, new_task("CAT", "a")).await;
+    let with_note = |n: usize, t: &str| TaskPatch {
+        note: Some("é".repeat(n)),
+        ..title(t)
+    };
+    assert_eq!(
+        upd(&s, "CAT-1", with_note(501, "b"))
+            .await
+            .unwrap_err()
+            .code(),
+        "validation"
+    );
+    assert!(upd(&s, "CAT-1", with_note(500, "c")).await.is_ok());
+}
+
+#[tokio::test]
+async fn huge_time_log_is_validation_not_overflow() {
+    let (_d, s) = setup().await;
+    mk(&s, new_task("CAT", "a")).await;
+    let log = |m, rev| TaskPatch {
+        add_actual_minutes: Some(m),
+        expected_revision: Some(rev),
+        ..Default::default()
+    };
+    upd(&s, "CAT-1", log(10, 1)).await.unwrap();
+    let e = upd(&s, "CAT-1", log(i64::MAX, 2)).await.unwrap_err();
+    assert_eq!(e.code(), "validation", "{e}");
+}

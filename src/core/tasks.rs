@@ -12,6 +12,7 @@ use crate::core::{Ctx, Error};
 const MAX_TITLE_CHARS: usize = 300;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_LABEL_CHARS: usize = 50;
+const MAX_NOTE_CHARS: usize = 500;
 const MAX_COMMENTS_LIMIT: u32 = 100;
 
 /// `{done, total}` over a task's direct, non-archived, non-cancelled subtasks.
@@ -167,6 +168,7 @@ fn insert_task(
         Some(k) => Some(live_parent(tx.conn(), k)?),
         None => None,
     };
+    let status = input.status.unwrap_or(Status::Todo);
     let seq = store::tasks::next_seq(tx.conn(), project.id)?;
     let sort_order = store::tasks::max_sort_order(tx.conn(), project.id)? + 1.0;
     let id = store::tasks::insert(
@@ -177,7 +179,9 @@ fn insert_task(
             parent_id,
             title: &input.title,
             body: input.body.as_deref().unwrap_or_default(),
-            status: input.status.unwrap_or(Status::Todo).as_str(),
+            status: status.as_str(),
+            // The schema trigger only sets completed_at on a status change, not on insert.
+            completed_at: (status == Status::Done).then(now_utc),
             priority: i64::from(priority),
             sort_order,
             is_milestone: input.is_milestone.unwrap_or(false),
@@ -451,7 +455,15 @@ impl ValidPatch {
             validate_title(t)?;
         }
         validate_body("body", raw.body.as_deref().unwrap_or_default())?;
-        validate_body("note", raw.note.as_deref().unwrap_or_default())?;
+        if raw
+            .note
+            .as_ref()
+            .is_some_and(|n| n.chars().count() > MAX_NOTE_CHARS)
+        {
+            return Err(Error::Validation(format!(
+                "note must be at most {MAX_NOTE_CHARS} characters"
+            )));
+        }
         raw.priority.map(validate_priority).transpose()?;
         validate_estimate(raw.estimate_minutes.flatten())?;
         validate_time_log(&raw)?;
@@ -610,7 +622,10 @@ fn merge(
     new.start_date = p.start_date.unwrap_or(old.start_date);
     new.due_date = p.due_date.unwrap_or(old.due_date);
     new.estimate_minutes = r.estimate_minutes.unwrap_or(old.estimate_minutes);
-    new.actual_minutes = old.actual_minutes + r.add_actual_minutes.unwrap_or(0);
+    new.actual_minutes = old
+        .actual_minutes
+        .checked_add(r.add_actual_minutes.unwrap_or(0))
+        .ok_or_else(|| Error::Validation("add_actual_minutes makes the total too large".into()))?;
     new.is_milestone = r.is_milestone.unwrap_or(old.is_milestone);
     check_date_order(new.start_date, new.due_date)?;
     if let Some(parent) = &r.parent {

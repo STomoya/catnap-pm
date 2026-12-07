@@ -101,18 +101,16 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     if matches!(cli.command, Some(Command::HashPassword)) {
         return hash_password_cmd();
     }
-    let cfg = config::load(
-        cli.config.as_deref(),
-        &|k| std::env::var(k).ok(),
-        cli.allow_any_interface,
-    )?;
+    let env = |k: &str| std::env::var(k).ok();
+    let config_file = config_path(cli.config, &env);
+    let cfg = config::load(config_file.as_deref(), &env, cli.allow_any_interface)?;
     match cli.command {
         Some(Command::Token { action }) => token_cmd(&cfg, action).await,
         Some(Command::SetPassword) => set_password_cmd(&cfg).await,
         Some(Command::Backup { path }) => backup_cmd(&cfg, path).await,
         Some(Command::Healthcheck) => healthcheck::run(&cfg),
         Some(Command::Service { action }) => match action {
-            ServiceCmd::Install => service::install(cli.config.as_deref()),
+            ServiceCmd::Install => service::install(config_file.as_deref()),
             ServiceCmd::Uninstall => service::uninstall(),
         },
         Some(Command::Dev {
@@ -125,6 +123,11 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Some(Command::Serve) | None => serve::run(&cfg).await,
         Some(Command::HashPassword) => hash_password_cmd(),
     }
+}
+
+// The service plist must carry the file the user chose, whether by flag or by CATNAP_CONFIG.
+fn config_path(flag: Option<PathBuf>, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    flag.or_else(|| env("CATNAP_CONFIG").map(PathBuf::from))
 }
 
 // Maintenance commands never create the database (a root-run command would leave it root-owned)
@@ -224,6 +227,21 @@ fn out(text: &str) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_path_flag_then_env() {
+        let env = |k: &str| (k == "CATNAP_CONFIG").then(|| "/env/catnap.toml".to_string());
+        let none = |_: &str| None;
+        assert_eq!(
+            config_path(None, &env),
+            Some(PathBuf::from("/env/catnap.toml"))
+        );
+        assert_eq!(
+            config_path(Some("/flag.toml".into()), &env),
+            Some(PathBuf::from("/flag.toml"))
+        );
+        assert_eq!(config_path(None, &none), None);
+    }
 
     #[test]
     fn maintenance_refuses_missing_database() {

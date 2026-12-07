@@ -36,6 +36,7 @@ pub(crate) struct InsertTask<'a> {
     pub title: &'a str,
     pub body: &'a str,
     pub status: &'a str,
+    pub completed_at: Option<String>,
     pub priority: i64,
     pub sort_order: f64,
     pub is_milestone: bool,
@@ -126,8 +127,9 @@ pub(crate) fn max_sort_order(conn: &Connection, project_id: i64) -> Result<f64, 
 pub(crate) fn insert(conn: &Connection, t: &InsertTask) -> Result<i64, Error> {
     Ok(conn.query_row(
         "INSERT INTO tasks (project_id, seq, parent_id, title, body, status, priority, sort_order,
-                            is_milestone, start_date, due_date, estimate_minutes, created_by)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) RETURNING id",
+                            is_milestone, start_date, due_date, estimate_minutes, created_by,
+                            completed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) RETURNING id",
         params![
             t.project_id,
             t.seq,
@@ -141,7 +143,8 @@ pub(crate) fn insert(conn: &Connection, t: &InsertTask) -> Result<i64, Error> {
             t.start_date,
             t.due_date,
             t.estimate_minutes,
-            t.created_by
+            t.created_by,
+            t.completed_at
         ],
         |r| r.get(0),
     )?)

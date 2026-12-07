@@ -187,3 +187,28 @@ async fn backup_mode_and_refuses_existing() {
     let reopened = Store::open(&dest, opts());
     assert!(reopened.is_ok());
 }
+
+#[tokio::test]
+async fn truncated_hash_rejected() {
+    let (_d, s) = store();
+    let full = hash_password("pw").unwrap();
+    let without_hash = full.rsplit_once('$').unwrap().0.to_string();
+    for bad in [
+        "$argon2id",
+        "$argon2id$v=19$m=19456,t=2,p=1",
+        without_hash.as_str(),
+    ] {
+        assert_eq!(
+            bootstrap_password(&s, bad).await.unwrap_err().code(),
+            "validation",
+            "{bad}"
+        );
+        assert_eq!(
+            set_password(&s, 1, bad.to_string())
+                .await
+                .unwrap_err()
+                .code(),
+            "validation"
+        );
+    }
+}

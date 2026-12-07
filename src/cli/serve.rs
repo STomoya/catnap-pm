@@ -9,8 +9,9 @@ use crate::web;
 
 pub async fn run(cfg: &Config) -> anyhow::Result<()> {
     let db = cfg.db_path();
-    let store =
-        Store::open(&db, open_opts(cfg)).with_context(|| format!("opening {}", db.display()))?;
+    let store = Store::open_async(db.clone(), open_opts(cfg))
+        .await
+        .with_context(|| format!("opening {}", db.display()))?;
     if let Some(phc) = &cfg.auth.password_hash {
         auth::bootstrap_password(&store, phc).await?;
     }

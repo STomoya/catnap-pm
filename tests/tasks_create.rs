@@ -428,3 +428,17 @@ async fn create_writes_one_event() {
     assert_eq!(diff["labels"]["added"], serde_json::json!(["x"]));
     assert_eq!(diff["revision"]["new"], 1);
 }
+
+#[tokio::test]
+async fn created_done_has_completed_at() {
+    let (_d, s) = store();
+    project(&s, "CAT").await;
+    let t = NewTask {
+        status: Some(Status::Done),
+        ..new_task("CAT", "a")
+    };
+    let t = create_task(&s, &me(), t).await.unwrap();
+    assert!(t.completed_at.is_some());
+    let todo = create_task(&s, &me(), new_task("CAT", "b")).await.unwrap();
+    assert!(todo.completed_at.is_none());
+}

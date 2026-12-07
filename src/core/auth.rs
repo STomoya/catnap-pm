@@ -164,8 +164,16 @@ pub async fn bootstrap_password(store: &Store, phc: &str) -> Result<(), Error> {
 }
 
 fn validate_phc(phc: &str) -> Result<(), Error> {
+    // salt and hash are optional in PHC syntax, so a truncated string would parse but never verify.
     match PasswordHash::new(phc) {
-        Ok(h) if h.algorithm == ARGON2ID_IDENT => Ok(()),
+        Ok(h)
+            if h.algorithm == ARGON2ID_IDENT
+                && h.salt.is_some()
+                && h.hash.is_some()
+                && argon2::Params::try_from(&h).is_ok() =>
+        {
+            Ok(())
+        }
         _ => Err(Error::Validation(
             "password hash must be an argon2id PHC string (generate one with `catnap hash-password`)".into(),
         )),
