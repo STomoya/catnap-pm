@@ -1,12 +1,15 @@
 use axum::Router;
 use axum::routing::get;
 
+use crate::config::Config;
+use crate::core::Error;
 use crate::core::store::Store;
+use crate::mcp;
 
-pub fn router(store: Store) -> Router {
-    Router::new()
+pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
+    Ok(Router::new()
         .route("/healthz", get(healthz))
-        .with_state(store)
+        .nest_service("/mcp", mcp::service(store, cfg)?))
 }
 
 async fn healthz() -> &'static str {

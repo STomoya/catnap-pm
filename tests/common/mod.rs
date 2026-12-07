@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod mcp;
+
 use std::path::{Path, PathBuf};
 
 use catnap::core::store::{OpenOpts, Store};

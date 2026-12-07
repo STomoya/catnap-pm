@@ -19,7 +19,7 @@ pub async fn run(cfg: &Config) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("binding {}", cfg.server.bind))?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    axum::serve(listener, web::router(store))
+    axum::serve(listener, web::router(store, cfg)?)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
