@@ -333,3 +333,28 @@ async fn readiness_follows_new_edges() {
     upd(&s, "CAT-1", done).await.unwrap();
     assert_eq!(ready(s.clone()).await, ["CAT-2"]);
 }
+
+#[tokio::test]
+async fn get_task_lists_both_directions() {
+    let (_d, s) = setup().await;
+    mkn(&s, "CAT", 3).await;
+    upd(
+        &s,
+        "CAT-2",
+        add(vec![spec("CAT-1", DepType::StartToStart, 2)]),
+    )
+    .await
+    .unwrap();
+    upd(&s, "CAT-3", add(vec![fs("CAT-2")])).await.unwrap();
+    let t = get_task(&s, &key("CAT-2"), 0, None).await.unwrap();
+    let v = serde_json::to_value(&t).unwrap();
+    assert_eq!(
+        v["dependencies"]["depends_on"],
+        json!([{"task":"CAT-1","title":"t0","status":"todo","type":"start_to_start","lag_days":2}])
+    );
+    assert_eq!(v["dependencies"]["dependents"][0]["task"], "CAT-3");
+    assert_eq!(
+        v["dependencies"]["dependents"][0]["type"],
+        "finish_to_start"
+    );
+}

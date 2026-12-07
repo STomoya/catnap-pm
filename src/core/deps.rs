@@ -8,7 +8,7 @@ use crate::core::Error;
 use crate::core::graph::Graph;
 use crate::core::store;
 use crate::core::tasks::{find_task, vanished};
-use crate::core::types::TaskKey;
+use crate::core::types::{Status, TaskKey};
 
 const MAX_LAG_DAYS: i64 = 3650;
 
@@ -74,6 +74,45 @@ pub(crate) fn validate_specs(add: &[DepSpec], remove: &[TaskKey]) -> Result<(), 
         )));
     }
     Ok(())
+}
+
+/// The other end of an edge, as `get_task` shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct DepLink {
+    pub task: String,
+    pub title: String,
+    pub status: Status,
+    #[serde(rename = "type")]
+    pub dep_type: DepType,
+    pub lag_days: i64,
+}
+
+/// A task's edges in both directions.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Dependencies {
+    pub depends_on: Vec<DepLink>,
+    pub dependents: Vec<DepLink>,
+}
+
+pub(crate) fn dependencies(conn: &Connection, task_id: i64) -> Result<Dependencies, Error> {
+    let (preds, succs) = store::deps::links(conn, task_id)?;
+    let convert = |rows: Vec<store::deps::LinkRow>| -> Result<Vec<DepLink>, Error> {
+        rows.into_iter()
+            .map(|r| {
+                Ok(DepLink {
+                    task: r.key,
+                    title: r.title,
+                    status: Status::parse(&r.status)?,
+                    dep_type: DepType::parse(&r.dep_type)?,
+                    lag_days: r.lag_days,
+                })
+            })
+            .collect()
+    };
+    Ok(Dependencies {
+        depends_on: convert(preds)?,
+        dependents: convert(succs)?,
+    })
 }
 
 fn entry(task: &str, dep_type: &str, lag_days: i64) -> Value {

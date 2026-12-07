@@ -45,3 +45,39 @@ pub(crate) fn delete(conn: &Connection, task_id: i64, dep_id: i64) -> Result<boo
         [task_id, dep_id],
     )? > 0)
 }
+
+/// One edge seen from a task: the other task and the edge's type and lag.
+pub(crate) struct LinkRow {
+    pub key: String,
+    pub title: String,
+    pub status: String,
+    pub dep_type: String,
+    pub lag_days: i64,
+}
+
+/// `(depends_on, dependents)` of a task, each sorted by key.
+pub(crate) fn links(
+    conn: &Connection,
+    task_id: i64,
+) -> Result<(Vec<LinkRow>, Vec<LinkRow>), Error> {
+    let q = |sql: &str| -> Result<Vec<LinkRow>, Error> {
+        let mut st = conn.prepare(sql)?;
+        let rows = st.query_map([task_id], |r| {
+            Ok(LinkRow {
+                key: r.get(0)?,
+                title: r.get(1)?,
+                status: r.get(2)?,
+                dep_type: r.get(3)?,
+                lag_days: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    };
+    let preds = q("SELECT t.key, t.title, t.status, d.type, d.lag_days
+         FROM dependencies d JOIN task_view t ON t.id = d.depends_on_id JOIN projects p ON p.id = t.project_id
+        WHERE d.task_id = ?1 ORDER BY p.key, t.seq")?;
+    let succs = q("SELECT t.key, t.title, t.status, d.type, d.lag_days
+         FROM dependencies d JOIN task_view t ON t.id = d.task_id JOIN projects p ON p.id = t.project_id
+        WHERE d.depends_on_id = ?1 ORDER BY p.key, t.seq")?;
+    Ok((preds, succs))
+}

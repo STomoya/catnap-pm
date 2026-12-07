@@ -74,6 +74,7 @@ pub struct Comment {
 pub struct TaskDetail {
     pub task: Task,
     pub subtasks: Vec<TaskBrief>,
+    pub dependencies: deps::Dependencies,
     pub comments: Vec<Comment>,
 }
 
@@ -288,6 +289,7 @@ pub async fn get_task(
                 .collect::<Result<_, _>>()?;
             let comments = store::comments::list(c, id, comments_limit, comments_before)?;
             Ok(TaskDetail {
+                dependencies: deps::dependencies(c, id)?,
                 task: load_task(c, row)?,
                 subtasks,
                 comments,

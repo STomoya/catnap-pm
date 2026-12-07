@@ -8,6 +8,7 @@ pub(crate) mod graph;
 pub mod idempotency;
 pub mod projects;
 pub mod search;
+pub(crate) mod shift;
 pub mod store;
 pub mod task_list;
 pub mod tasks;
