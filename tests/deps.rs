@@ -358,3 +358,188 @@ async fn get_task_lists_both_directions() {
         "finish_to_start"
     );
 }
+
+fn dated(project: &str, title: &str, start: &str, due: &str) -> NewTask {
+    let mut t = new_task(project, title);
+    t.start_date = Some(start.into());
+    t.due_date = Some(due.into());
+    t
+}
+
+fn move_due(due: &str, shift: bool) -> TaskPatch {
+    TaskPatch {
+        due_date: Some(Some(due.into())),
+        shift_dependents: shift,
+        note: Some("slipped".into()),
+        ..Default::default()
+    }
+}
+
+async fn dates(s: &Store, k: &str) -> (String, String) {
+    let t = get_task(s, &key(k), 0, None).await.unwrap().task;
+    (
+        t.start_date.map(|d| d.to_string()).unwrap_or_default(),
+        t.due_date.map(|d| d.to_string()).unwrap_or_default(),
+    )
+}
+
+fn events_of(d: &TempDir, action: &str) -> Vec<(i64, Value, Option<String>, i64)> {
+    let c = raw(&db_path(d));
+    let mut st = c
+        .prepare("SELECT entity_id, diff, note, tx_id FROM events WHERE entity_type = 'task' AND action = ?1 ORDER BY id")
+        .unwrap();
+    st.query_map([action], |r| {
+        let diff: String = r.get(1)?;
+        Ok((
+            r.get(0)?,
+            serde_json::from_str(&diff).unwrap(),
+            r.get(2)?,
+            r.get(3)?,
+        ))
+    })
+    .unwrap()
+    .map(Result::unwrap)
+    .collect()
+}
+
+async fn chain(s: &Store) {
+    mk(s, dated("CAT", "a", "2026-12-01", "2026-12-05")).await;
+    mk(s, dated("CAT", "b", "2026-12-06", "2026-12-07")).await;
+    mk(s, dated("CAT", "c", "2026-12-08", "2026-12-08")).await;
+    upd(s, "CAT-2", add(vec![fs("CAT-1")])).await.unwrap();
+    upd(s, "CAT-3", add(vec![fs("CAT-2")])).await.unwrap();
+}
+
+#[tokio::test]
+async fn shift_moves_chain_with_events() {
+    let (d, s) = setup().await;
+    chain(&s).await;
+    let (r2, r3) = (rev(&s, "CAT-2").await, rev(&s, "CAT-3").await);
+    let w = upd(&s, "CAT-1", move_due("2026-12-08", true))
+        .await
+        .unwrap();
+    let keys: Vec<_> = w.changed.iter().map(|b| b.key.as_str()).collect();
+    assert_eq!(keys, ["CAT-2", "CAT-3"]);
+    assert_eq!(
+        dates(&s, "CAT-2").await,
+        ("2026-12-09".into(), "2026-12-10".into())
+    );
+    assert_eq!(
+        dates(&s, "CAT-3").await,
+        ("2026-12-11".into(), "2026-12-11".into())
+    );
+    assert_eq!(rev(&s, "CAT-2").await, r2 + 1);
+    assert_eq!(rev(&s, "CAT-3").await, r3 + 1);
+    let shifts = events_of(&d, "shift");
+    assert_eq!(shifts.len(), 2);
+    let root_tx = events_of(&d, "update").last().unwrap().3;
+    for (_, diff, note, tx) in &shifts {
+        assert_eq!(*tx, root_tx);
+        assert_eq!(note.as_deref(), Some("slipped"));
+        assert!(
+            diff.get("start_date").is_some() && diff.get("revision").is_some(),
+            "{diff}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn no_shift_without_flag() {
+    let (_d, s) = setup().await;
+    chain(&s).await;
+    let w = upd(&s, "CAT-1", move_due("2026-12-08", false))
+        .await
+        .unwrap();
+    assert!(w.changed.is_empty());
+    assert_eq!(
+        dates(&s, "CAT-2").await,
+        ("2026-12-06".into(), "2026-12-07".into())
+    );
+}
+
+#[tokio::test]
+async fn earlier_or_new_dates_do_not_shift() {
+    let (_d, s) = setup().await;
+    chain(&s).await;
+    let w = upd(&s, "CAT-1", move_due("2026-12-04", true))
+        .await
+        .unwrap();
+    assert!(w.changed.is_empty());
+    mk(&s, new_task("CAT", "undated")).await; // CAT-4
+    mk(&s, dated("CAT", "after", "2026-12-02", "2026-12-02")).await; // CAT-5
+    upd(&s, "CAT-5", add(vec![fs("CAT-4")])).await.unwrap();
+    let w = upd(&s, "CAT-4", move_due("2026-12-20", true))
+        .await
+        .unwrap();
+    assert!(w.changed.is_empty());
+}
+
+#[tokio::test]
+async fn diamond_moves_each_task_once() {
+    let (d, s) = setup().await;
+    mk(&s, dated("CAT", "a", "2026-12-01", "2026-12-01")).await;
+    mk(&s, dated("CAT", "b", "2026-12-02", "2026-12-02")).await;
+    mk(&s, dated("CAT", "c", "2026-12-02", "2026-12-04")).await;
+    mk(&s, dated("CAT", "d", "2026-12-05", "2026-12-05")).await;
+    upd(&s, "CAT-2", add(vec![fs("CAT-1")])).await.unwrap();
+    upd(&s, "CAT-3", add(vec![fs("CAT-1")])).await.unwrap();
+    upd(&s, "CAT-4", add(vec![fs("CAT-2"), fs("CAT-3")]))
+        .await
+        .unwrap();
+    let w = upd(&s, "CAT-1", move_due("2026-12-03", true))
+        .await
+        .unwrap();
+    assert_eq!(w.changed.len(), 3);
+    // c moves to 12-04..12-06, so d must start 12-07.
+    assert_eq!(
+        dates(&s, "CAT-4").await,
+        ("2026-12-07".into(), "2026-12-07".into())
+    );
+    assert_eq!(
+        events_of(&d, "shift").iter().filter(|e| e.0 == 4).count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn cross_project_dependent_shifts() {
+    let (_d, s) = setup().await;
+    mk(&s, dated("CAT", "a", "2026-12-01", "2026-12-01")).await;
+    mk(&s, dated("DOG", "b", "2026-12-02", "2026-12-02")).await;
+    upd(&s, "DOG-1", add(vec![fs("CAT-1")])).await.unwrap();
+    let w = upd(&s, "CAT-1", move_due("2026-12-05", true))
+        .await
+        .unwrap();
+    assert_eq!(w.changed[0].key, "DOG-1");
+    assert_eq!(
+        dates(&s, "DOG-1").await,
+        ("2026-12-06".into(), "2026-12-06".into())
+    );
+}
+
+#[tokio::test]
+async fn shift_out_of_range_rolls_back() {
+    let (_d, s) = setup().await;
+    mk(&s, dated("CAT", "a", "2026-12-01", "2026-12-01")).await;
+    mk(&s, dated("CAT", "b", "2026-12-02", "2026-12-02")).await;
+    upd(
+        &s,
+        "CAT-2",
+        add(vec![spec("CAT-1", DepType::FinishToStart, 3650)]),
+    )
+    .await
+    .unwrap();
+    let r1 = rev(&s, "CAT-1").await;
+    let p = TaskPatch {
+        start_date: Some(Some("9999-12-01".into())),
+        due_date: Some(Some("9999-12-01".into())),
+        shift_dependents: true,
+        ..Default::default()
+    };
+    assert_eq!(code(upd(&s, "CAT-1", p).await).0, "validation");
+    assert_eq!(rev(&s, "CAT-1").await, r1);
+    assert_eq!(
+        dates(&s, "CAT-1").await,
+        ("2026-12-01".into(), "2026-12-01".into())
+    );
+}

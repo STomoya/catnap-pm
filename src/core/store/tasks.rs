@@ -181,6 +181,21 @@ pub(crate) fn update(
     )? == 1)
 }
 
+/// Moves a task's dates and bumps its revision, guarded by the revision read in this transaction.
+pub(crate) fn set_dates(
+    conn: &Connection,
+    id: i64,
+    revision: i64,
+    start: Option<String>,
+    due: Option<String>,
+) -> Result<bool, Error> {
+    Ok(conn.execute(
+        "UPDATE tasks SET start_date = ?3, due_date = ?4, revision = revision + 1
+          WHERE id = ?1 AND revision = ?2",
+        params![id, revision, start, due],
+    )? == 1)
+}
+
 pub(crate) fn set_archived(
     conn: &Connection,
     id: i64,

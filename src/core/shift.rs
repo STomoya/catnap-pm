@@ -7,6 +7,9 @@ use crate::core::Error;
 use crate::core::calendar::{add_days, days_between};
 use crate::core::deps::DepType;
 use crate::core::graph::Graph;
+use crate::core::store;
+use crate::core::types::{Status, parse_date};
+use rusqlite::Connection;
 
 /// A task's dates as shifting sees them. Done, cancelled and archived tasks are not `movable`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +121,41 @@ pub(crate) fn plan_shift(
         moved.insert(id);
     }
     Ok(plan)
+}
+
+/// Loads the shifting inputs; `root` gets the dates it has after this update.
+pub(crate) fn load(
+    conn: &Connection,
+    root: i64,
+    root_dates: (Option<Date>, Option<Date>),
+) -> Result<(HashMap<i64, DatedTask>, Vec<Edge>), Error> {
+    let (rows, raw_edges) = store::deps::shift_inputs(conn)?;
+    let date = |s: Option<String>| s.map(|s| parse_date("date", &s)).transpose();
+    let mut tasks = HashMap::new();
+    for r in rows {
+        let movable = !r.archived && !Status::parse(&r.status)?.is_finished();
+        let t = DatedTask {
+            start: date(r.start_date)?,
+            due: date(r.due_date)?,
+            movable,
+        };
+        tasks.insert(r.id, t);
+    }
+    if let Some(t) = tasks.get_mut(&root) {
+        (t.start, t.due) = root_dates;
+    }
+    let edges = raw_edges
+        .into_iter()
+        .map(|(task, depends_on, t, lag_days)| {
+            Ok(Edge {
+                task,
+                depends_on,
+                dep_type: DepType::parse(&t)?,
+                lag_days,
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+    Ok((tasks, edges))
 }
 
 #[cfg(test)]

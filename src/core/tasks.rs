@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::core::deps::{self, DepSpec};
 use crate::core::events::Diff;
 use crate::core::idempotency::{self, Idem, Replayable};
+use crate::core::shift;
 use crate::core::store::tasks::{InsertTask, TaskRow};
 use crate::core::store::{self, Store, Tx};
 use crate::core::types::{ProjectKey, Status, TaskKey, now_utc, parse_date};
@@ -673,13 +674,16 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
     persist(tx.conn(), id, revision, &new)?;
     let action = event_action(&old, &new, &diff);
     tx.event("task", id, action, Some(&diff), p.raw.note.as_deref())?;
-    let changed = cascade_archive(
+    let mut changed = cascade_archive(
         tx,
         id,
         &old.archived_at,
         &new.archived_at,
         p.raw.note.as_deref(),
     )?;
+    if p.raw.shift_dependents && moved_later(&old, &new) {
+        changed.extend(shift_dependents(tx, id, &new, p.raw.note.as_deref())?);
+    }
     let task = load_task(
         tx.conn(),
         store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?,
@@ -859,6 +863,43 @@ fn cascade_archive(
         tx.event("task", did, action, Some(&diff), note)?;
         changed.push(brief(
             store::tasks::get_by_id(tx.conn(), did)?.ok_or_else(|| vanished(did))?,
+        )?);
+    }
+    Ok(changed)
+}
+
+/// A date that was set before and is later now (spec 5.3: only moves later shift).
+fn moved_later(old: &Fields, new: &Fields) -> bool {
+    let later = |a: Option<Date>, b: Option<Date>| matches!((a, b), (Some(a), Some(b)) if b > a);
+    later(old.start_date, new.start_date) || later(old.due_date, new.due_date)
+}
+
+/// Applies the shift plan in this transaction, one `shift` event per moved task.
+fn shift_dependents(
+    tx: &mut Tx,
+    root: i64,
+    new: &Fields,
+    note: Option<&str>,
+) -> Result<Vec<TaskBrief>, Error> {
+    let (tasks, edges) = shift::load(tx.conn(), root, (new.start_date, new.due_date))?;
+    let mut changed = Vec::new();
+    for s in shift::plan_shift(&tasks, &edges, root)? {
+        let row = store::tasks::get_by_id(tx.conn(), s.id)?.ok_or_else(|| vanished(s.id))?;
+        let (old_start, old_due) = (stored_date(row.start_date)?, stored_date(row.due_date)?);
+        let fmt = |d: Option<Date>| d.map(|d| d.to_string());
+        if !store::tasks::set_dates(tx.conn(), s.id, row.revision, fmt(s.start), fmt(s.due))? {
+            return Err(Error::Internal(format!(
+                "task {} changed inside its own transaction",
+                s.id
+            )));
+        }
+        let mut diff = Diff::default();
+        diff.field("start_date", &old_start, &s.start);
+        diff.field("due_date", &old_due, &s.due);
+        diff.field("revision", &row.revision, &(row.revision + 1));
+        tx.event("task", s.id, "shift", Some(&diff), note)?;
+        changed.push(brief(
+            store::tasks::get_by_id(tx.conn(), s.id)?.ok_or_else(|| vanished(s.id))?,
         )?);
     }
     Ok(changed)

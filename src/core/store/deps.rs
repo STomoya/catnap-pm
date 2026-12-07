@@ -81,3 +81,39 @@ pub(crate) fn links(
         WHERE d.depends_on_id = ?1 ORDER BY p.key, t.seq")?;
     Ok((preds, succs))
 }
+
+/// A task that has at least one edge, as date shifting reads it.
+pub(crate) struct DatedRow {
+    pub id: i64,
+    pub start_date: Option<String>,
+    pub due_date: Option<String>,
+    pub status: String,
+    pub archived: bool,
+}
+
+/// `(task_id, depends_on_id, type, lag_days)`.
+pub(crate) type EdgeRow = (i64, i64, String, i64);
+
+/// Every task with an edge, and every edge.
+pub(crate) fn shift_inputs(conn: &Connection) -> Result<(Vec<DatedRow>, Vec<EdgeRow>), Error> {
+    let mut st = conn.prepare(
+        "SELECT id, start_date, due_date, status, archived_at IS NOT NULL FROM tasks
+          WHERE id IN (SELECT task_id FROM dependencies UNION SELECT depends_on_id FROM dependencies)",
+    )?;
+    let tasks = st
+        .query_map([], |r| {
+            Ok(DatedRow {
+                id: r.get(0)?,
+                start_date: r.get(1)?,
+                due_date: r.get(2)?,
+                status: r.get(3)?,
+                archived: r.get(4)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut st = conn.prepare("SELECT task_id, depends_on_id, type, lag_days FROM dependencies")?;
+    let edges = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok((tasks, edges))
+}
