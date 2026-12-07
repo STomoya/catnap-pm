@@ -6,10 +6,10 @@ use crate::core::Error;
 use crate::core::store::filter::UNSATISFIED_DEPS;
 use crate::core::store::tasks::{self, SELECT, TaskRow};
 
-/// Live, non-backlog tasks of one project, or of every non-archived project when `project_id` is `None`.
+/// Open (todo, doing, blocked), non-archived tasks of one project, or of every non-archived project when `project_id` is `None`.
 pub(crate) fn scope(conn: &Connection, project_id: Option<i64>) -> Result<Vec<TaskRow>, Error> {
     let sql = format!(
-        "{SELECT} WHERE t.archived_at IS NULL AND t.status <> 'backlog'
+        "{SELECT} WHERE t.archived_at IS NULL AND t.status IN ('todo', 'doing', 'blocked')
            AND CASE WHEN ?1 IS NULL THEN p.status <> 'archived' ELSE p.id = ?1 END"
     );
     let mut st = conn.prepare(&sql)?;

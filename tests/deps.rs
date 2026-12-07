@@ -605,3 +605,34 @@ async fn moving_away_from_old_parent_allows_edge_to_it() {
     };
     upd(&s, "CAT-2", p).await.unwrap();
 }
+
+#[tokio::test]
+async fn unarchive_and_shift_lists_each_task_once() {
+    let (_d, s) = setup().await;
+    mk(&s, dated("CAT", "parent", "2026-12-01", "2026-12-02")).await; // CAT-1
+    let mut sub = dated("CAT", "sub", "2026-12-05", "2026-12-05");
+    sub.parent = Some(key("CAT-1"));
+    mk(&s, sub).await; // CAT-2
+    let mut mid = dated("CAT", "mid", "2026-12-03", "2026-12-04");
+    mid.depends_on = vec![fs("CAT-1")];
+    mk(&s, mid).await; // CAT-3
+    upd(&s, "CAT-2", add(vec![fs("CAT-3")])).await.unwrap();
+    upd(
+        &s,
+        "CAT-1",
+        TaskPatch {
+            archived: Some(true),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mut p = move_due("2026-12-10", true);
+    p.archived = Some(false);
+    let w = upd(&s, "CAT-1", p).await.unwrap();
+    let mut seen: Vec<&str> = w.changed.iter().map(|c| c.key.as_str()).collect();
+    seen.sort();
+    assert_eq!(seen, ["CAT-2", "CAT-3"]);
+    let c2 = w.changed.iter().find(|c| c.key == "CAT-2").unwrap();
+    assert_eq!(c2.revision, rev(&s, "CAT-2").await);
+}

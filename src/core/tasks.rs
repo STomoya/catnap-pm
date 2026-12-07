@@ -689,7 +689,10 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
         p.raw.note.as_deref(),
     )?;
     if p.raw.shift_dependents && moved_later(&old, &new) {
-        changed.extend(shift_dependents(tx, id, &new, p.raw.note.as_deref())?);
+        for s in shift_dependents(tx, id, &new, p.raw.note.as_deref())? {
+            changed.retain(|c| c.key != s.key);
+            changed.push(s);
+        }
     }
     let task = load_task(
         tx.conn(),

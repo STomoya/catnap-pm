@@ -243,7 +243,8 @@ fn violations(items: &[Item], edges: &[EdgeDetail]) -> Result<Vec<Violation>, Er
             due: dep.due,
             movable: false,
         };
-        let Some((field, required)) = earliest(&edge, &pred, &dep_dates)? else {
+        // A requirement past the last supported date can never be met by a stored date, so it is no violation to report.
+        let Some((field, required)) = earliest(&edge, &pred, &dep_dates).ok().flatten() else {
             continue;
         };
         let (name, actual) = match field {

@@ -226,3 +226,17 @@ async fn today_and_timezone_echoed() {
     assert_eq!(r.today, today("Asia/Tokyo").unwrap());
     assert_eq!(r.horizon_days, 14);
 }
+
+#[tokio::test]
+async fn requirement_past_max_date_does_not_break_schedule() {
+    let (_d, s, t) = setup().await;
+    mk(&s, due("end of time", "9999-12-31".into())).await; // CAT-1
+    let mut b = new_task("CAT", "after");
+    b.start_date = Some("9999-12-01".into());
+    b.due_date = Some("9999-12-31".into());
+    b.depends_on = vec![fs("CAT-1")];
+    mk(&s, b).await; // CAT-2
+    mk(&s, due("normal", day(t, -1))).await; // CAT-3
+    let v = sched(&s, Some("CAT"), 14).await;
+    assert_eq!(keys(&v.overdue), ["CAT-3"]);
+}
