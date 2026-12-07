@@ -8,6 +8,7 @@ pub mod events;
 pub(crate) mod graph;
 pub mod idempotency;
 pub mod projects;
+pub mod schedule;
 pub mod search;
 pub(crate) mod shift;
 pub mod store;

@@ -205,7 +205,7 @@ fn resolve(c: &Connection, user_id: i64, f: TaskFilter) -> Result<TaskFilter, Er
     Ok(f)
 }
 
-fn list_item(c: &Connection, r: TaskRow) -> Result<TaskListItem, Error> {
+pub(crate) fn list_item(c: &Connection, r: TaskRow) -> Result<TaskListItem, Error> {
     let labels = store::labels::for_task(c, r.id)?;
     let (done, total) = store::tasks::progress(c, r.id)?;
     let date = |field: &str, d: Option<String>| d.map(|d| parse_date(field, &d)).transpose();

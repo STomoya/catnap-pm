@@ -18,7 +18,7 @@ const NO_DATE: &str = "9999-12-31";
 
 // Spec 5.2: a starting edge is unsatisfied while its predecessor is not finished (finish_to_start)
 // or not started (start_to_start). finish_to_finish and start_to_finish never block.
-const UNSATISFIED_DEPS: &str =
+pub(crate) const UNSATISFIED_DEPS: &str =
     "EXISTS (SELECT 1 FROM dependencies d JOIN tasks pr ON pr.id = d.depends_on_id
      WHERE d.task_id = t.id AND (
        (d.type = 'finish_to_start' AND pr.status NOT IN ('done','cancelled'))

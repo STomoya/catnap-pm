@@ -3,6 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::core::Error;
 
 /// A `tasks` row with its key, project key, and parent key.
+#[derive(Clone)]
 pub(crate) struct TaskRow {
     pub id: i64,
     pub parent_id: Option<i64>,
