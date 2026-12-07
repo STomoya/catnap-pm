@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::events::Diff;
-use crate::core::store::{self, Store};
+use crate::core::idempotency::{self, Idem, Replayable};
+use crate::core::store::{self, Store, Tx};
 use crate::core::types::ProjectKey;
 use crate::core::{Ctx, Error};
 
@@ -62,34 +63,52 @@ pub async fn create_project(store: &Store, ctx: &Ctx, input: NewProject) -> Resu
     let key = ProjectKey::parse(&input.key)?;
     validate_new(&input)?;
     store
+        .write(ctx, move |tx| insert_project(tx, &key, input))
+        .await
+}
+
+/// [`create_project`] guarded by an idempotency key.
+pub async fn create_project_idem(
+    store: &Store,
+    ctx: &Ctx,
+    input: NewProject,
+    idem: Idem,
+) -> Result<Replayable<Project>, Error> {
+    let key = ProjectKey::parse(&input.key)?;
+    validate_new(&input)?;
+    store
         .write(ctx, move |tx| {
-            if store::projects::get_by_key(tx.conn(), key.as_str())?.is_some() {
-                return Err(Error::Validation(format!(
-                    "project key {key} already exists"
-                )));
-            }
-            let description = input.description.unwrap_or_default();
-            let id = store::projects::insert(
-                tx.conn(),
-                key.as_str(),
-                &input.name,
-                &description,
-                input.default_repo.as_deref(),
-            )?;
-            let mut diff = Diff::default();
-            diff.field("key", &None, &Some(key.as_str()));
-            diff.field("name", &None, &Some(input.name.as_str()));
-            diff.field(
-                "description",
-                &None,
-                &Some(description.as_str()).filter(|d| !d.is_empty()),
-            );
-            diff.field("default_repo", &None, &input.default_repo.as_deref());
-            tx.event("project", id, "create", Some(&diff), None)?;
-            store::projects::get_by_key(tx.conn(), key.as_str())?
-                .ok_or_else(|| Error::Internal("project vanished after insert".into()))
+            idempotency::run(tx, &idem, |tx| insert_project(tx, &key, input))
         })
         .await
+}
+
+fn insert_project(tx: &mut Tx, key: &ProjectKey, input: NewProject) -> Result<Project, Error> {
+    if store::projects::get_by_key(tx.conn(), key.as_str())?.is_some() {
+        return Err(Error::Validation(format!(
+            "project key {key} already exists"
+        )));
+    }
+    let description = input.description.unwrap_or_default();
+    let id = store::projects::insert(
+        tx.conn(),
+        key.as_str(),
+        &input.name,
+        &description,
+        input.default_repo.as_deref(),
+    )?;
+    let mut diff = Diff::default();
+    diff.field("key", &None, &Some(key.as_str()));
+    diff.field("name", &None, &Some(input.name.as_str()));
+    diff.field(
+        "description",
+        &None,
+        &Some(description.as_str()).filter(|d| !d.is_empty()),
+    );
+    diff.field("default_repo", &None, &input.default_repo.as_deref());
+    tx.event("project", id, "create", Some(&diff), None)?;
+    store::projects::get_by_key(tx.conn(), key.as_str())?
+        .ok_or_else(|| Error::Internal("project vanished after insert".into()))
 }
 
 /// Lists projects with the given status, ordered by key.

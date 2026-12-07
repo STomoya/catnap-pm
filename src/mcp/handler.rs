@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::core::Ctx;
 use crate::core::Error;
 use crate::core::auth::Scope;
+use crate::core::idempotency::{Idem, Replayable};
 use crate::core::projects::{self, NewProject};
 use crate::core::store::Store;
 use crate::core::tasks::{self, NewTask, TaskPatch};
@@ -107,19 +108,19 @@ impl CatnapMcp {
                 Ok(json!({"projects": list}))
             }
             "create_project" => {
-                let a: CreateProjectArgs = parse_args(args)?;
-                let input = NewProject {
-                    key: a.key,
-                    name: a.name,
-                    description: a.description,
-                    default_repo: a.default_repo,
-                };
-                to_value(projects::create_project(&self.store, ctx, input).await?)
+                let raw = args.clone();
+                create_project(&self.store, ctx, parse_args(args)?, &raw).await
             }
             "get_task" => get_task(&self.store, parse_args(args)?).await,
-            "create_task" => create_task(&self.store, ctx, parse_args(args)?).await,
+            "create_task" => {
+                let raw = args.clone();
+                create_task(&self.store, ctx, parse_args(args)?, &raw).await
+            }
             "update_task" => update_task(&self.store, ctx, parse_args(args)?).await,
-            "add_comment" => add_comment(&self.store, ctx, parse_args(args)?).await,
+            "add_comment" => {
+                let raw = args.clone();
+                add_comment(&self.store, ctx, parse_args(args)?, &raw).await
+            }
             other => Err(Error::Validation(format!(
                 "unknown tool {other}; call tools/list for the available tools"
             ))),
@@ -132,7 +133,33 @@ async fn get_task(store: &Store, a: GetTaskArgs) -> Result<Value, Error> {
     to_value(tasks::get_task(store, &key, a.comments_limit, a.comments_before).await?)
 }
 
-async fn create_task(store: &Store, ctx: &Ctx, a: CreateTaskArgs) -> Result<Value, Error> {
+async fn create_project(
+    store: &Store,
+    ctx: &Ctx,
+    a: CreateProjectArgs,
+    raw: &Value,
+) -> Result<Value, Error> {
+    let input = NewProject {
+        key: a.key,
+        name: a.name,
+        description: a.description,
+        default_repo: a.default_repo,
+    };
+    match a.idempotency_key {
+        Some(k) => {
+            let idem = Idem::new("create_project", k, raw)?;
+            replayable(projects::create_project_idem(store, ctx, input, idem).await?)
+        }
+        None => to_value(projects::create_project(store, ctx, input).await?),
+    }
+}
+
+async fn create_task(
+    store: &Store,
+    ctx: &Ctx,
+    a: CreateTaskArgs,
+    raw: &Value,
+) -> Result<Value, Error> {
     reject_dependencies("depends_on", &a.depends_on)?;
     let input = NewTask {
         project: ProjectKey::parse(&a.project)?,
@@ -147,7 +174,13 @@ async fn create_task(store: &Store, ctx: &Ctx, a: CreateTaskArgs) -> Result<Valu
         is_milestone: a.is_milestone,
         labels: a.labels,
     };
-    to_value(tasks::create_task(store, ctx, input).await?)
+    match a.idempotency_key {
+        Some(k) => {
+            let idem = Idem::new("create_task", k, raw)?;
+            replayable(tasks::create_task_idem(store, ctx, input, idem).await?)
+        }
+        None => to_value(tasks::create_task(store, ctx, input).await?),
+    }
 }
 
 async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Value, Error> {
@@ -180,9 +213,33 @@ async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Valu
     to_value(tasks::update_task(store, ctx, &key, patch).await?)
 }
 
-async fn add_comment(store: &Store, ctx: &Ctx, a: AddCommentArgs) -> Result<Value, Error> {
+async fn add_comment(
+    store: &Store,
+    ctx: &Ctx,
+    a: AddCommentArgs,
+    raw: &Value,
+) -> Result<Value, Error> {
     let key = TaskKey::parse(&a.task)?;
-    to_value(tasks::add_comment(store, ctx, &key, a.body).await?)
+    match a.idempotency_key {
+        Some(k) => {
+            let idem = Idem::new("add_comment", k, raw)?;
+            replayable(tasks::add_comment_idem(store, ctx, &key, a.body, idem).await?)
+        }
+        None => to_value(tasks::add_comment(store, ctx, &key, a.body).await?),
+    }
+}
+
+// A replayed response is the stored one, marked so the agent knows nothing was written now.
+fn replayable<T: Serialize>(r: Replayable<T>) -> Result<Value, Error> {
+    match r {
+        Replayable::Fresh(v) => to_value(v),
+        Replayable::Replayed(mut v) => {
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("replayed".into(), Value::Bool(true));
+            }
+            Ok(v)
+        }
+    }
 }
 
 fn to_value<T: Serialize>(v: T) -> Result<Value, Error> {

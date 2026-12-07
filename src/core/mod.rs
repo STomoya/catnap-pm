@@ -2,6 +2,7 @@ pub mod auth;
 pub mod calendar;
 pub mod error;
 pub mod events;
+pub mod idempotency;
 pub mod projects;
 pub mod store;
 pub mod tasks;
