@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 256 256" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linecap:round;">
+    <path d="M200,0C230.907,0 256,25.093 256,56L256,200C256,230.907 230.907,256 200,256L56,256C25.093,256 0,230.907 0,200L0,56C0,25.093 25.093,0 56,0L200,0Z" style="fill:rgb(31,37,71);"/>
+    <g transform="matrix(1.176471,0,0,1.176471,-34.470588,-19.117647)">
+        <path d="M60,152C60,189.333 84.667,207.333 134,206" style="fill:rgb(244,227,200);fill-rule:nonzero;stroke:rgb(227,196,147);stroke-width:22px;"/>
+    </g>
+    <g transform="matrix(1.176471,0,0,1.176471,-34.470588,-19.117647)">
+        <ellipse cx="124" cy="152" rx="76" ry="58" style="fill:rgb(244,227,200);"/>
+    </g>
+    <g transform="matrix(1.176471,0,0,1.176471,-34.470588,-19.117647)">
+        <path d="M132,120L138,76L168,100L132,120Z" style="fill:rgb(244,227,200);fill-rule:nonzero;stroke:rgb(244,227,200);stroke-width:6px;stroke-linecap:butt;stroke-linejoin:round;"/>
+    </g>
+    <g transform="matrix(1.174116,0.074379,-0.074379,1.174116,-26.666955,-32.793514)">
+        <path d="M168,100L198,76L206,122L168,100Z" style="fill:rgb(244,227,200);fill-rule:nonzero;stroke:rgb(244,227,200);stroke-width:6px;stroke-linecap:butt;stroke-linejoin:round;"/>
+    </g>
+    <g transform="matrix(1.176471,0,0,1.176471,-34.470588,-19.117647)">
+        <circle cx="169" cy="140" r="42" style="fill:rgb(244,227,200);"/>
+    </g>
+    <g transform="matrix(1.521739,0,0,1.521739,-90.879735,-75.455185)">
+        <path d="M146,140C152,145.333 158,145.333 164,140M174,140C180,145.333 186,145.333 192,140" style="fill:none;fill-rule:nonzero;stroke:rgb(31,37,71);stroke-width:7.89px;"/>
+    </g>
+    <g transform="matrix(1.888889,0,0,1.888889,-177.954182,-63.888874)">
+        <path d="M200,46L218,46L200,68L218,68" style="fill:none;fill-rule:nonzero;stroke:rgb(244,227,200);stroke-width:7.87px;stroke-linejoin:round;"/>
+    </g>
+</svg>

@@ -4,7 +4,7 @@
 
 Catnap is a single-user, lightweight project management app: one Rust binary (axum, rusqlite/SQLite WAL) serving a server-rendered web UI (htmx) and an MCP server at `/mcp`. Idle RSS must stay under 30 MB.
 
-`SPEC.md`, `schema.sql` and `mcp-tools.json` are authoritative. Run `make check` (fmt check, clippy `-D warnings`, tests, cargo-deny, footprint) before reporting work as done.
+The spec (`local/spec/<date>/spec.md`, gitignored and kept outside the repo), `mcp-tools.json`, and the schema in `migrations/` are authoritative. If the spec is missing, ask the owner instead of guessing. Run `make check` (fmt check, clippy `-D warnings`, tests, cargo-deny, footprint) before reporting work as done.
 
 ## Git
 

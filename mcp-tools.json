@@ -1,0 +1,844 @@
+{
+  "tools": [
+    {
+      "name": "list_projects",
+      "description": "List projects with open-task counts. Call this first to learn valid project keys.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "archived"
+            ],
+            "default": "active"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "create_project",
+      "description": "Create a project. The key (2-10 chars, A-Z0-9) becomes the task key prefix and cannot be changed later. Pass idempotency_key when retrying.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "default_repo": {
+            "type": "string",
+            "pattern": "^[\\w.-]+/[\\w.-]+$",
+            "description": "owner/repo for GitHub sync. Also the default repo for link_github."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "Optional but recommended for retries. Reusing a key with identical arguments returns the original result instead of creating a duplicate; reusing it with different arguments or for another tool is an error. Keys expire after 24 hours."
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_tasks",
+      "description": "List tasks matching a filter. Brief rows by default (including revision, and subtask_progress for parents), so it is cheap to call. Use get_task for details.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "filter": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Shared with saved filters and the web UI. All fields are ANDed; omitted fields do not filter.",
+            "properties": {
+              "saved_filter": {
+                "type": "string",
+                "description": "Name of a saved filter to start from; other fields refine it. A saved filter cannot itself reference another saved filter."
+              },
+              "project": {
+                "type": "string",
+                "description": "Project key, e.g. CAT"
+              },
+              "status": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "todo",
+                    "doing",
+                    "blocked",
+                    "done",
+                    "cancelled"
+                  ]
+                },
+                "description": "Default: todo, doing, blocked. Excludes backlog, done and cancelled; ask for them explicitly."
+              },
+              "priority_max": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4,
+                "description": "Include priority <= this (0 is most urgent)."
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Task must have all of these labels."
+              },
+              "parent": {
+                "description": "Task key for direct subtasks, or null for top-level only.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+                    "description": "Task key, e.g. CAT-42"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "due_before": {
+                "type": "string",
+                "format": "date",
+                "description": "YYYY-MM-DD"
+              },
+              "due_after": {
+                "type": "string",
+                "format": "date",
+                "description": "YYYY-MM-DD"
+              },
+              "start_before": {
+                "type": "string",
+                "format": "date",
+                "description": "YYYY-MM-DD"
+              },
+              "start_after": {
+                "type": "string",
+                "format": "date",
+                "description": "YYYY-MM-DD"
+              },
+              "overdue": {
+                "type": "boolean",
+                "description": "Due date passed and not done/cancelled."
+              },
+              "ready": {
+                "type": "boolean",
+                "description": "Actionable now: status todo, not archived, and every finish_to_start predecessor is done or cancelled and every start_to_start predecessor is doing, done or cancelled. finish_to_finish and start_to_finish edges do not affect readiness."
+              },
+              "blocked_by_deps": {
+                "type": "boolean",
+                "description": "Has at least one unsatisfied finish_to_start or start_to_start dependency (same rules as ready)."
+              },
+              "has_github_link": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string",
+                "description": "Full-text query over title, body, comments (FTS5 syntax)."
+              },
+              "include_archived": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "priority",
+              "due_date",
+              "start_date",
+              "updated_at",
+              "created_at",
+              "manual"
+            ],
+            "default": "priority"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          },
+          "cursor": {
+            "type": "string",
+            "description": "next_cursor from a previous result"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_task",
+      "description": "Get one task in full: body, subtasks with subtask_progress {done, total}, dependencies (both directions), links, labels, the newest comments, and its revision (use it as expected_revision in update_task). To read older comments, pass comments_before with the id of the oldest comment you have.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+            "description": "Task key, e.g. CAT-42"
+          },
+          "comments_limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 10
+          },
+          "comments_before": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Return only comments older than the comment with this id (for paging back through a long thread)."
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "create_task",
+      "description": "Create a task. Returns its key and revision. Pass idempotency_key so a retry after a timeout does not create a duplicate. Leave dates unset unless the user gave them. The server rejects start_date > due_date.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project key"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown"
+          },
+          "parent": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+            "description": "Parent task key, e.g. CAT-42. Must be a non-archived task in the same project."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "backlog",
+              "todo",
+              "doing",
+              "blocked",
+              "done",
+              "cancelled"
+            ],
+            "default": "todo",
+            "description": "backlog = an idea not yet committed to; todo = committed work. Default todo."
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4,
+            "default": 2,
+            "description": "0 urgent .. 4 lowest"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "YYYY-MM-DD"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "description": "YYYY-MM-DD"
+          },
+          "estimate_minutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "is_milestone": {
+            "type": "boolean",
+            "default": false
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Created if missing."
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "task"
+              ],
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+                  "description": "Task key, e.g. CAT-42"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "finish_to_start",
+                    "start_to_start",
+                    "finish_to_finish",
+                    "start_to_finish"
+                  ],
+                  "default": "finish_to_start"
+                },
+                "lag_days": {
+                  "type": "integer",
+                  "default": 0
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "Optional but recommended for retries. Reusing a key with identical arguments returns the original result instead of creating a duplicate; reusing it with different arguments or for another tool is an error. Keys expire after 24 hours."
+          }
+        },
+        "required": [
+          "project",
+          "title"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "update_task",
+      "description": "Change any subset of a task's fields. Omitted fields are untouched; null clears a nullable field (dates, parent, estimate). Pass expected_revision to fail instead of overwriting a concurrent edit; it is required when add_actual_minutes is present. Returns the new revision, so you can chain another update without re-reading. Archiving a task also archives its subtasks; unarchiving restores those archived with it. Rejects dependency and parent cycles.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+            "description": "Task key, e.g. CAT-42"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The revision you last read (from get_task or a previous write). If the task has changed since, the call fails with a conflict that includes the current record. Required when add_actual_minutes is present."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "backlog",
+              "todo",
+              "doing",
+              "blocked",
+              "done",
+              "cancelled"
+            ]
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "parent": {
+            "description": "New parent task key, or null to make the task top-level. The parent must be a non-archived task in the same project and not one of this task's own subtasks.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+                "description": "Task key, e.g. CAT-42"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "description": "YYYY-MM-DD"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "description": "YYYY-MM-DD"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estimate_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "add_actual_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Log time worked; added to the running total. Requires expected_revision, so a retried call fails with a conflict instead of counting the time twice."
+          },
+          "is_milestone": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "labels_add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "labels_remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "depends_on_add": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "task"
+              ],
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+                  "description": "Task key, e.g. CAT-42"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "finish_to_start",
+                    "start_to_start",
+                    "finish_to_finish",
+                    "start_to_finish"
+                  ],
+                  "default": "finish_to_start"
+                },
+                "lag_days": {
+                  "type": "integer",
+                  "default": 0
+                }
+              }
+            }
+          },
+          "depends_on_remove": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+              "description": "Task key, e.g. CAT-42"
+            }
+          },
+          "shift_dependents": {
+            "type": "boolean",
+            "default": false,
+            "description": "If dates move later, push dependent tasks' dates to keep dependency constraints satisfied."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Optional reason for this change (for example why you moved the task). Recorded in the activity feed so the owner can see why. Strongly recommended for status changes."
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "add_comment",
+      "description": "Append a markdown comment to a task, e.g. progress notes, decisions, or what you changed in a repo. Pass idempotency_key when retrying.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+            "description": "Task key, e.g. CAT-42"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "description": "Optional but recommended for retries. Reusing a key with identical arguments returns the original result instead of creating a duplicate; reusing it with different arguments or for another tool is an error. Keys expire after 24 hours."
+          }
+        },
+        "required": [
+          "task",
+          "body"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_documents",
+      "description": "List a project's documents (specs, notes, scratch files): path, size, revision, updated_at. Does not return content; call read_document for that.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project key, e.g. CAT"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Only paths starting with this prefix, e.g. 'spec/'"
+          },
+          "include_archived": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "read_document",
+      "description": "Read one document's full text and its current revision. Pass that revision as expected_revision when you overwrite it.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project key, e.g. CAT"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Relative path with '/' separators, e.g. spec/SPEC.md. No leading or trailing '/', no '.' or '..' segments. Case-sensitive."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional: read an older revision. Old versions are pruned (newest 20 at most, fewer for large documents); a pruned revision returns not_found."
+          }
+        },
+        "required": [
+          "project",
+          "path"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "write_document",
+      "description": "Create a document, or overwrite one. To create, omit expected_revision (writing an archived path revives it). To overwrite, read the document first and pass its revision as expected_revision; a mismatch returns a conflict with the current record. Writing content identical to the current content always succeeds as a no-op, so retries are safe. Text only (UTF-8), at most 512 KiB; split large content into several documents. Paths that differ from an existing path only by letter case, or that would make a file and a directory share a name (spec and spec/a.md), are rejected.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project key, e.g. CAT"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Relative path with '/' separators, e.g. spec/SPEC.md. No leading or trailing '/', no '.' or '..' segments. '.catnap-docs.json' is reserved."
+          },
+          "content": {
+            "type": "string",
+            "description": "Full new content. This replaces the document; there is no partial update."
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Required when a live document with different content already exists at the path."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Optional reason, shown in the Activity feed."
+          }
+        },
+        "required": [
+          "project",
+          "path",
+          "content"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "delete_document",
+      "description": "Archive (soft-delete) a document. Its history is kept, and writing the same path again revives it. Deleting an already archived document is a no-op.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project key, e.g. CAT"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Relative path with '/' separators, e.g. spec/SPEC.md. No leading or trailing '/', no '.' or '..' segments."
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional: fail with a conflict if the document has changed since you read this revision."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Optional reason, shown in the Activity feed."
+          }
+        },
+        "required": [
+          "project",
+          "path"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "search",
+      "description": "Full-text search across task titles, bodies, comments, and project documents. Returns brief rows with a snippet and the kind of match.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "FTS5 query; plain words work"
+          },
+          "project": {
+            "type": "string",
+            "description": "Project key; omit to search all projects"
+          },
+          "include_archived": {
+            "type": "boolean",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "task",
+                "comment",
+                "document"
+              ]
+            },
+            "uniqueItems": true,
+            "minItems": 1,
+            "description": "Limit to these kinds. Default: all."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_schedule",
+      "description": "Answer 'what should I work on next?' in one call. Returns overdue, due_soon, blocked (manual status or unsatisfied finish_to_start/start_to_start dependencies), ready (status todo with all such dependencies satisfied; a done or cancelled predecessor counts as finished), constraint_violations (dependency date conflicts), and the critical path (ordered task keys with durations; longest dependency chain by date span, falling back to estimate then 1 day). Tasks in backlog are excluded from every bucket. Also returns `today` and `timezone`, the date the server used for overdue calculations.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Project key; omit for all projects"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "default": 14
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "link_github",
+      "description": "Link a task to a GitHub issue, PR, or commit. Idempotent. The server fetches the item's title and state immediately; if GitHub is unreachable the link is still created and the response has synced: false (the next poll fills it in), except for an abbreviated commit SHA, which must be resolved through GitHub and fails until it can be (or pass the full SHA). A manual link always wins over links the sync detects automatically (from branch names, commit trailers, and 'Closes CAT-42' in PR bodies). repo defaults to the task's project default_repo; if neither is set, the call fails.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9]{1,9}-[0-9]+$",
+            "description": "Task key, e.g. CAT-42"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "pr",
+              "commit"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^([0-9]+|[0-9a-fA-F]{7,40})$",
+            "description": "Issue/PR number, or a commit SHA (full, or abbreviated to at least 7 hex characters; stored as the full SHA)."
+          },
+          "repo": {
+            "type": "string",
+            "pattern": "^[\\w.-]+/[\\w.-]+$",
+            "description": "owner/repo. Defaults to the project's default_repo."
+          }
+        },
+        "required": [
+          "task",
+          "kind",
+          "ref"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ]
+}
