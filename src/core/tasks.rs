@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::core::events::Diff;
 use crate::core::store::tasks::{InsertTask, TaskRow};
 use crate::core::store::{self, Store, Tx};
-use crate::core::types::{ProjectKey, Status, TaskKey, parse_date};
+use crate::core::types::{ProjectKey, Status, TaskKey, now_utc, parse_date};
 use crate::core::{Ctx, Error};
 
 const MAX_TITLE_CHARS: usize = 300;
@@ -396,4 +396,387 @@ pub(crate) fn normalize_labels(names: &[String]) -> Result<Vec<String>, Error> {
         }
     }
     Ok(out)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TaskPatch {
+    pub expected_revision: Option<i64>,
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub status: Option<Status>,
+    pub priority: Option<u8>,
+    pub parent: Option<Option<TaskKey>>,
+    pub start_date: Option<Option<String>>,
+    pub due_date: Option<Option<String>>,
+    pub estimate_minutes: Option<Option<i64>>,
+    pub add_actual_minutes: Option<i64>,
+    pub is_milestone: Option<bool>,
+    pub archived: Option<bool>,
+    pub labels_add: Vec<String>,
+    pub labels_remove: Vec<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskWrite {
+    pub task: Task,
+    pub changed: Vec<TaskBrief>,
+}
+
+/// Applies a patch with an optional revision check, cascading archive state to subtasks.
+pub async fn update_task(
+    store: &Store,
+    ctx: &Ctx,
+    key: &TaskKey,
+    patch: TaskPatch,
+) -> Result<TaskWrite, Error> {
+    let patch = ValidPatch::new(patch)?;
+    let key = key.clone();
+    store
+        .write(ctx, move |tx| apply_update(tx, &key, patch))
+        .await
+}
+
+struct ValidPatch {
+    raw: TaskPatch,
+    start_date: Option<Option<Date>>,
+    due_date: Option<Option<Date>>,
+    labels_add: Vec<String>,
+    labels_remove: Vec<String>,
+}
+
+impl ValidPatch {
+    fn new(raw: TaskPatch) -> Result<ValidPatch, Error> {
+        if let Some(t) = &raw.title {
+            validate_title(t)?;
+        }
+        validate_body("body", raw.body.as_deref().unwrap_or_default())?;
+        validate_body("note", raw.note.as_deref().unwrap_or_default())?;
+        raw.priority.map(validate_priority).transpose()?;
+        validate_estimate(raw.estimate_minutes.flatten())?;
+        validate_time_log(&raw)?;
+        let labels_add = normalize_labels(&raw.labels_add)?;
+        let labels_remove = normalize_labels(&raw.labels_remove)?;
+        if let Some(l) = labels_add.iter().find(|a| {
+            labels_remove
+                .iter()
+                .any(|r| r.to_lowercase() == a.to_lowercase())
+        }) {
+            return Err(Error::Validation(format!(
+                "label {l:?} is in both labels_add and labels_remove"
+            )));
+        }
+        Ok(ValidPatch {
+            start_date: patch_date("start_date", &raw.start_date)?,
+            due_date: patch_date("due_date", &raw.due_date)?,
+            labels_add,
+            labels_remove,
+            raw,
+        })
+    }
+}
+
+fn validate_time_log(p: &TaskPatch) -> Result<(), Error> {
+    let Some(minutes) = p.add_actual_minutes else {
+        return Ok(());
+    };
+    if minutes < 1 {
+        return Err(Error::Validation(
+            "add_actual_minutes must be at least 1".into(),
+        ));
+    }
+    if p.expected_revision.is_none() {
+        return Err(Error::Validation(
+            "add_actual_minutes requires expected_revision, so a retried call cannot log the time twice".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn patch_date(field: &str, v: &Option<Option<String>>) -> Result<Option<Option<Date>>, Error> {
+    v.as_ref()
+        .map(|d| d.as_deref().map(|s| parse_date(field, s)).transpose())
+        .transpose()
+}
+
+/// The task columns an update can change, compared old against new to build the event diff.
+#[derive(Clone, PartialEq)]
+struct Fields {
+    title: String,
+    body: String,
+    status: Status,
+    priority: u8,
+    parent_id: Option<i64>,
+    parent: Option<String>,
+    start_date: Option<Date>,
+    due_date: Option<Date>,
+    estimate_minutes: Option<i64>,
+    actual_minutes: i64,
+    is_milestone: bool,
+    archived_at: Option<String>,
+}
+
+impl Fields {
+    fn of(t: &Task, parent_id: Option<i64>) -> Fields {
+        Fields {
+            title: t.title.clone(),
+            body: t.body.clone(),
+            status: t.status,
+            priority: t.priority,
+            parent_id,
+            parent: t.parent.clone(),
+            start_date: t.start_date,
+            due_date: t.due_date,
+            estimate_minutes: t.estimate_minutes,
+            actual_minutes: t.actual_minutes,
+            is_milestone: t.is_milestone,
+            archived_at: t.archived_at.clone(),
+        }
+    }
+
+    fn diff_into(&self, new: &Fields, d: &mut Diff) {
+        d.field("title", &self.title, &new.title);
+        d.field("body", &self.body, &new.body);
+        d.field("status", &self.status, &new.status);
+        d.field("priority", &self.priority, &new.priority);
+        d.field("parent", &self.parent, &new.parent);
+        d.field("start_date", &self.start_date, &new.start_date);
+        d.field("due_date", &self.due_date, &new.due_date);
+        d.field(
+            "estimate_minutes",
+            &self.estimate_minutes,
+            &new.estimate_minutes,
+        );
+        d.field("actual_minutes", &self.actual_minutes, &new.actual_minutes);
+        d.field("is_milestone", &self.is_milestone, &new.is_milestone);
+        d.field("archived_at", &self.archived_at, &new.archived_at);
+    }
+}
+
+fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, Error> {
+    let row = find_task(tx.conn(), key)?;
+    if p.raw.expected_revision.is_some_and(|r| r != row.revision) {
+        return Err(conflict(tx.conn(), row));
+    }
+    let (id, revision, parent_id) = (row.id, row.revision, row.parent_id);
+    let old_task = load_task(tx.conn(), row)?;
+    let old = Fields::of(&old_task, parent_id);
+    let new = merge(tx.conn(), key, id, &old, &p)?;
+    let (added, removed) = apply_labels(tx.conn(), id, &p)?;
+    let mut diff = Diff::default();
+    old.diff_into(&new, &mut diff);
+    diff.added_removed("labels", added, removed);
+    if diff.is_empty() {
+        return Ok(TaskWrite {
+            task: old_task,
+            changed: Vec::new(),
+        });
+    }
+    diff.field("revision", &revision, &(revision + 1));
+    persist(tx.conn(), id, revision, &new)?;
+    let action = event_action(&old, &new, &diff);
+    tx.event("task", id, action, Some(&diff), p.raw.note.as_deref())?;
+    let changed = cascade_archive(
+        tx,
+        id,
+        &old.archived_at,
+        &new.archived_at,
+        p.raw.note.as_deref(),
+    )?;
+    let task = load_task(
+        tx.conn(),
+        store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?,
+    )?;
+    Ok(TaskWrite { task, changed })
+}
+
+fn merge(
+    conn: &Connection,
+    key: &TaskKey,
+    id: i64,
+    old: &Fields,
+    p: &ValidPatch,
+) -> Result<Fields, Error> {
+    let r = &p.raw;
+    let mut new = old.clone();
+    if let Some(v) = &r.title {
+        new.title = v.clone();
+    }
+    if let Some(v) = &r.body {
+        new.body = v.clone();
+    }
+    new.status = r.status.unwrap_or(old.status);
+    new.priority = r.priority.unwrap_or(old.priority);
+    new.start_date = p.start_date.unwrap_or(old.start_date);
+    new.due_date = p.due_date.unwrap_or(old.due_date);
+    new.estimate_minutes = r.estimate_minutes.unwrap_or(old.estimate_minutes);
+    new.actual_minutes = old.actual_minutes + r.add_actual_minutes.unwrap_or(0);
+    new.is_milestone = r.is_milestone.unwrap_or(old.is_milestone);
+    check_date_order(new.start_date, new.due_date)?;
+    if let Some(parent) = &r.parent {
+        (new.parent_id, new.parent) = merge_parent(conn, key, id, parent.as_ref())?;
+    }
+    match r.archived {
+        Some(true) if old.archived_at.is_none() => new.archived_at = Some(now_utc()),
+        Some(false) if old.archived_at.is_some() => {
+            check_parent_live(conn, key, new.parent_id)?;
+            new.archived_at = None;
+        }
+        _ => {}
+    }
+    Ok(new)
+}
+
+fn merge_parent(
+    conn: &Connection,
+    key: &TaskKey,
+    id: i64,
+    parent: Option<&TaskKey>,
+) -> Result<(Option<i64>, Option<String>), Error> {
+    let Some(parent) = parent else {
+        return Ok((None, None));
+    };
+    if parent.project != key.project {
+        return Err(Error::Validation(format!(
+            "parent {parent} must be in project {}",
+            key.project
+        )));
+    }
+    let pid = live_parent(conn, parent)?;
+    if pid == id || store::tasks::descendant_ids(conn, id)?.contains(&pid) {
+        return Err(Error::Validation(format!(
+            "{parent} cannot be the parent of {key}: it is {key} itself or one of its subtasks"
+        )));
+    }
+    Ok((Some(pid), Some(parent.to_string())))
+}
+
+fn check_parent_live(
+    conn: &Connection,
+    key: &TaskKey,
+    parent_id: Option<i64>,
+) -> Result<(), Error> {
+    let Some(pid) = parent_id else {
+        return Ok(());
+    };
+    let parent = store::tasks::get_by_id(conn, pid)?.ok_or_else(|| vanished(pid))?;
+    if parent.archived_at.is_some() {
+        return Err(Error::Validation(format!(
+            "cannot unarchive {key}: its parent {} is archived",
+            parent.key
+        )));
+    }
+    Ok(())
+}
+
+/// Returns the labels actually added and removed, by their stored names.
+fn apply_labels(
+    conn: &Connection,
+    id: i64,
+    p: &ValidPatch,
+) -> Result<(Vec<Value>, Vec<Value>), Error> {
+    let mut added = Vec::new();
+    for name in &p.labels_add {
+        let (label_id, stored) = store::labels::ensure(conn, name)?;
+        if store::labels::attach(conn, id, label_id)? {
+            added.push(Value::from(stored));
+        }
+    }
+    let mut removed = Vec::new();
+    for name in &p.labels_remove {
+        if let Some((label_id, stored)) = store::labels::find(conn, name)?
+            && store::labels::detach(conn, id, label_id)?
+        {
+            removed.push(Value::from(stored));
+        }
+    }
+    Ok((added, removed))
+}
+
+fn persist(conn: &Connection, id: i64, revision: i64, f: &Fields) -> Result<(), Error> {
+    let updated = store::tasks::update(
+        conn,
+        id,
+        revision,
+        &store::tasks::UpdateTask {
+            title: &f.title,
+            body: &f.body,
+            status: f.status.as_str(),
+            priority: i64::from(f.priority),
+            parent_id: f.parent_id,
+            start_date: f.start_date.map(|d| d.to_string()),
+            due_date: f.due_date.map(|d| d.to_string()),
+            estimate_minutes: f.estimate_minutes,
+            actual_minutes: f.actual_minutes,
+            is_milestone: f.is_milestone,
+            archived_at: f.archived_at.as_deref(),
+        },
+    )?;
+    if !updated {
+        return Err(Error::Internal(format!(
+            "task {id} changed inside its own transaction"
+        )));
+    }
+    Ok(())
+}
+
+fn event_action(old: &Fields, new: &Fields, diff: &Diff) -> &'static str {
+    let mut unarchived_view = new.clone();
+    unarchived_view.archived_at = old.archived_at.clone();
+    let only_archive = unarchived_view == *old && !diff.has("labels");
+    match (only_archive, &old.archived_at, &new.archived_at) {
+        (true, None, Some(_)) => "archive",
+        (true, Some(_), None) => "unarchive",
+        _ => "update",
+    }
+}
+
+/// Archives non-archived descendants with the same timestamp, or unarchives those archived with the task.
+fn cascade_archive(
+    tx: &mut Tx,
+    id: i64,
+    old: &Option<String>,
+    new: &Option<String>,
+    note: Option<&str>,
+) -> Result<Vec<TaskBrief>, Error> {
+    if old == new {
+        return Ok(Vec::new());
+    }
+    let (from, action) = match new {
+        Some(_) => (None, "archive"),
+        None => (old.clone(), "unarchive"),
+    };
+    let mut changed = Vec::new();
+    for did in store::tasks::descendant_ids(tx.conn(), id)? {
+        let d = store::tasks::get_by_id(tx.conn(), did)?.ok_or_else(|| vanished(did))?;
+        if d.archived_at != from {
+            continue;
+        }
+        store::tasks::set_archived(tx.conn(), did, new.as_deref())?;
+        let mut diff = Diff::default();
+        diff.field("archived_at", &d.archived_at, new);
+        diff.field("revision", &d.revision, &(d.revision + 1));
+        tx.event("task", did, action, Some(&diff), note)?;
+        changed.push(brief(
+            store::tasks::get_by_id(tx.conn(), did)?.ok_or_else(|| vanished(did))?,
+        )?);
+    }
+    Ok(changed)
+}
+
+fn conflict(conn: &Connection, row: TaskRow) -> Error {
+    let key = row.key.clone();
+    let current_revision = row.revision;
+    let current = load_task(conn, row)
+        .and_then(|t| serde_json::to_value(t).map_err(|e| Error::Internal(e.to_string())));
+    match current {
+        Ok(current) => Error::Conflict {
+            message: format!(
+                "{key} changed since you read it (now revision {current_revision}); re-read it and retry"
+            ),
+            current_revision,
+            current,
+        },
+        Err(e) => e,
+    }
 }

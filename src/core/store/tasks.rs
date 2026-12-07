@@ -5,7 +5,6 @@ use crate::core::Error;
 /// A `tasks` row with its key, project key, and parent key.
 pub(crate) struct TaskRow {
     pub id: i64,
-    pub project_id: i64,
     pub parent_id: Option<i64>,
     pub key: String,
     pub project: String,
@@ -46,8 +45,21 @@ pub(crate) struct InsertTask<'a> {
     pub created_by: &'a str,
 }
 
-const SELECT: &str =
-    "SELECT t.id, t.project_id, t.parent_id, t.key, p.key, pt.key, t.revision, t.title,
+pub(crate) struct UpdateTask<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    pub status: &'a str,
+    pub priority: i64,
+    pub parent_id: Option<i64>,
+    pub start_date: Option<String>,
+    pub due_date: Option<String>,
+    pub estimate_minutes: Option<i64>,
+    pub actual_minutes: i64,
+    pub is_milestone: bool,
+    pub archived_at: Option<&'a str>,
+}
+
+const SELECT: &str = "SELECT t.id, t.parent_id, t.key, p.key, pt.key, t.revision, t.title,
        t.body, t.status, t.priority, t.sort_order, t.is_milestone, t.start_date, t.due_date,
        t.baseline_start, t.baseline_end, t.estimate_minutes, t.actual_minutes, t.created_by,
        t.created_at, t.updated_at, t.completed_at, t.archived_at
@@ -135,31 +147,84 @@ pub(crate) fn insert(conn: &Connection, t: &InsertTask) -> Result<i64, Error> {
     )?)
 }
 
+/// Writes all updatable columns and bumps the revision, only if it still equals `revision`.
+pub(crate) fn update(
+    conn: &Connection,
+    id: i64,
+    revision: i64,
+    t: &UpdateTask,
+) -> Result<bool, Error> {
+    Ok(conn.execute(
+        "UPDATE tasks SET title = ?1, body = ?2, status = ?3, priority = ?4, parent_id = ?5,
+                start_date = ?6, due_date = ?7, estimate_minutes = ?8, actual_minutes = ?9,
+                is_milestone = ?10, archived_at = ?11, revision = revision + 1
+          WHERE id = ?12 AND revision = ?13",
+        params![
+            t.title,
+            t.body,
+            t.status,
+            t.priority,
+            t.parent_id,
+            t.start_date,
+            t.due_date,
+            t.estimate_minutes,
+            t.actual_minutes,
+            t.is_milestone,
+            t.archived_at,
+            id,
+            revision
+        ],
+    )? == 1)
+}
+
+pub(crate) fn set_archived(
+    conn: &Connection,
+    id: i64,
+    archived_at: Option<&str>,
+) -> Result<(), Error> {
+    conn.execute(
+        "UPDATE tasks SET archived_at = ?2, revision = revision + 1 WHERE id = ?1",
+        params![id, archived_at],
+    )?;
+    Ok(())
+}
+
+/// All subtasks at any depth, in id order.
+pub(crate) fn descendant_ids(conn: &Connection, id: i64) -> Result<Vec<i64>, Error> {
+    let mut st = conn.prepare(
+        "WITH RECURSIVE d(id) AS (
+           SELECT id FROM tasks WHERE parent_id = ?1
+           UNION SELECT t.id FROM tasks t JOIN d ON t.parent_id = d.id
+         ) SELECT id FROM d ORDER BY id",
+    )?;
+    let rows = st.query_map([id], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 fn row(r: &Row) -> rusqlite::Result<TaskRow> {
     Ok(TaskRow {
         id: r.get(0)?,
-        project_id: r.get(1)?,
-        parent_id: r.get(2)?,
-        key: r.get(3)?,
-        project: r.get(4)?,
-        parent_key: r.get(5)?,
-        revision: r.get(6)?,
-        title: r.get(7)?,
-        body: r.get(8)?,
-        status: r.get(9)?,
-        priority: r.get(10)?,
-        sort_order: r.get(11)?,
-        is_milestone: r.get(12)?,
-        start_date: r.get(13)?,
-        due_date: r.get(14)?,
-        baseline_start: r.get(15)?,
-        baseline_end: r.get(16)?,
-        estimate_minutes: r.get(17)?,
-        actual_minutes: r.get(18)?,
-        created_by: r.get(19)?,
-        created_at: r.get(20)?,
-        updated_at: r.get(21)?,
-        completed_at: r.get(22)?,
-        archived_at: r.get(23)?,
+        parent_id: r.get(1)?,
+        key: r.get(2)?,
+        project: r.get(3)?,
+        parent_key: r.get(4)?,
+        revision: r.get(5)?,
+        title: r.get(6)?,
+        body: r.get(7)?,
+        status: r.get(8)?,
+        priority: r.get(9)?,
+        sort_order: r.get(10)?,
+        is_milestone: r.get(11)?,
+        start_date: r.get(12)?,
+        due_date: r.get(13)?,
+        baseline_start: r.get(14)?,
+        baseline_end: r.get(15)?,
+        estimate_minutes: r.get(16)?,
+        actual_minutes: r.get(17)?,
+        created_by: r.get(18)?,
+        created_at: r.get(19)?,
+        updated_at: r.get(20)?,
+        completed_at: r.get(21)?,
+        archived_at: r.get(22)?,
     })
 }
