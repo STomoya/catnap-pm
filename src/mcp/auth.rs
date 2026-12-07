@@ -8,11 +8,10 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::core::Ctx;
-use crate::core::Error;
 use crate::core::auth::{self, Scope};
 use crate::core::store::Store;
 use crate::mcp::bucket::TokenBucket;
-use crate::mcp::errors::{error_body, json_response};
+use crate::mcp::errors::{json_response, rate_limited};
 
 /// The authenticated caller of an MCP request, set by `require_bearer`.
 #[derive(Debug, Clone)]
@@ -81,16 +80,6 @@ pub async fn require_bearer(
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
-}
-
-pub fn rate_limited(retry_after_seconds: u64) -> Response {
-    let body = error_body(&Error::RateLimited {
-        retry_after_seconds,
-    });
-    let mut resp = json_response(StatusCode::TOO_MANY_REQUESTS, &body);
-    resp.headers_mut()
-        .insert(header::RETRY_AFTER, HeaderValue::from(retry_after_seconds));
-    resp
 }
 
 fn unauthorized() -> Response {

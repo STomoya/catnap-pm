@@ -44,6 +44,16 @@ pub fn json_response(status: StatusCode, body: &Value) -> Response {
     resp
 }
 
+pub fn rate_limited(retry_after_seconds: u64) -> Response {
+    let body = error_body(&Error::RateLimited {
+        retry_after_seconds,
+    });
+    let mut resp = json_response(StatusCode::TOO_MANY_REQUESTS, &body);
+    resp.headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(retry_after_seconds));
+    resp
+}
+
 pub fn tool_error(e: &Error) -> CallToolResult {
     CallToolResult::structured_error(error_body(e))
 }

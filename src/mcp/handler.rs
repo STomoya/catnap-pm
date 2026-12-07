@@ -11,11 +11,13 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::core::Error;
+use crate::core::auth::Scope;
 use crate::core::projects::{self, NewProject};
 use crate::core::store::Store;
 use crate::mcp::args::{CreateProjectArgs, ListProjectsArgs, parse_args};
 use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
+use crate::mcp::classify::Call;
 use crate::mcp::errors::tool_error;
 
 /// The MCP tool handler: maps arguments onto core calls and core results onto tool results.
@@ -52,18 +54,19 @@ impl ServerHandler for CatnapMcp {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let caller = context
-            .extensions
-            .get::<axum::http::request::Parts>()
-            .and_then(|p| p.extensions.get::<Caller>())
-            .cloned();
-        let result = match caller {
-            Some(caller) => {
-                let args = Value::Object(request.arguments.unwrap_or_default());
-                self.dispatch(&caller, &request.name, args).await
-            }
-            None => Err(Error::Internal(
-                "MCP call reached the handler without a caller".into(),
+        let parts = context.extensions.get::<axum::http::request::Parts>();
+        let caller = parts.and_then(|p| p.extensions.get::<Caller>()).cloned();
+        let call = parts.and_then(|p| p.extensions.get::<Call>()).cloned();
+        let result = match (caller, call) {
+            (Some(caller), Some(call)) => match self.recheck(&caller, &call, &request.name) {
+                Ok(()) => {
+                    let args = Value::Object(request.arguments.unwrap_or_default());
+                    self.dispatch(&caller, &request.name, args).await
+                }
+                Err(e) => Err(e),
+            },
+            _ => Err(Error::Internal(
+                "MCP call reached the handler without a caller or classification".into(),
             )),
         };
         Ok(match result {
@@ -75,6 +78,20 @@ impl ServerHandler for CatnapMcp {
 }
 
 impl CatnapMcp {
+    // Middleware classified the request before parsing; confirm against the parsed request.
+    fn recheck(&self, caller: &Caller, call: &Call, name: &str) -> Result<(), Error> {
+        if !matches!(call, Call::Tool { name: n, .. } if n == name) {
+            return Err(Error::Validation(format!(
+                "tool {name} does not match the request's classification"
+            )));
+        }
+        let write = self.catalog.is_write(name).unwrap_or(true);
+        if write && caller.scope == Scope::Read {
+            return Err(Error::Forbidden);
+        }
+        Ok(())
+    }
+
     pub async fn dispatch(&self, caller: &Caller, name: &str, args: Value) -> Result<Value, Error> {
         let ctx = &caller.ctx;
         match name {

@@ -2,7 +2,9 @@ pub mod args;
 pub mod auth;
 pub mod bucket;
 pub mod catalog;
+pub mod classify;
 pub mod errors;
+pub mod guard;
 pub mod handler;
 
 use std::sync::Arc;
@@ -19,15 +21,22 @@ use crate::mcp::handler::CatnapMcp;
 
 /// The `/mcp` endpoint: bearer auth in front of the SDK's stateless Streamable HTTP service.
 pub fn service(store: Store, cfg: &Config) -> Result<Router, Error> {
+    let catalog = Arc::new(Catalog::load()?);
+    let max_body = usize::try_from(cfg.server.max_body_bytes).unwrap_or(usize::MAX);
     let handler = CatnapMcp {
         store: store.clone(),
-        catalog: Arc::new(Catalog::load()?),
+        catalog: catalog.clone(),
+    };
+    let classify_state = classify::ClassifyState {
+        catalog,
+        guard: Arc::new(guard::LoopGuard::new(&cfg.limits)),
+        max_body,
     };
     let mut sdk = StreamableHttpServerConfig::default();
     sdk.legacy_session_mode = false;
     sdk.json_response = true;
     sdk.allowed_hosts = cfg.server.allowed_hosts.clone();
-    sdk.max_request_body_bytes = usize::try_from(cfg.server.max_body_bytes).unwrap_or(usize::MAX);
+    sdk.max_request_body_bytes = max_body;
     let svc = StreamableHttpService::new(
         move || Ok(handler.clone()),
         Arc::new(NeverSessionManager::default()),
@@ -35,6 +44,11 @@ pub fn service(store: Store, cfg: &Config) -> Result<Router, Error> {
     );
     Ok(Router::new()
         .fallback_service(svc)
+        .layer(axum::middleware::from_fn_with_state(
+            classify_state,
+            classify::classify_and_limit,
+        ))
+        // Added last, so it runs first: classification needs the caller.
         .layer(axum::middleware::from_fn_with_state(
             auth::AuthState::new(store, cfg.auth.token_failures_per_minute),
             auth::require_bearer,
