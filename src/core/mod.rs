@@ -10,6 +10,7 @@ pub mod idempotency;
 pub mod projects;
 pub mod schedule;
 pub mod search;
+pub mod sessions;
 pub(crate) mod shift;
 pub mod store;
 pub mod task_list;
