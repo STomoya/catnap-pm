@@ -1,9 +1,10 @@
 use jiff::civil::Date;
 
-use crate::config::Documents;
+use crate::config::{Documents, Notes};
 use crate::core::calendar::add_days;
 use crate::core::deps::{DepSpec, DepType};
 use crate::core::documents::{WriteDoc, write_document};
+use crate::core::notes::{SaveNote, create_note};
 use crate::core::projects::{NewProject, create_project};
 use crate::core::store::Store;
 use crate::core::tasks::{NewTask, TaskPatch, create_task, update_task};
@@ -48,7 +49,27 @@ pub async fn seed(store: &Store, tasks: usize) -> Result<(), Error> {
         }
     }
     seed_edges(store, &ctx, &project, tasks).await?;
-    seed_documents(store, &ctx, &project).await
+    seed_documents(store, &ctx, &project).await?;
+    seed_notes(store, &ctx).await
+}
+
+const NOTES: usize = 300;
+const NOTE_TAGS: [&str; 6] = ["shell", "rust", "config", "snippet", "docker", "git"];
+
+async fn seed_notes(store: &Store, ctx: &Ctx) -> Result<(), Error> {
+    let cfg = Notes::default();
+    let filler = "Fixture note line for the footprint check.\n".repeat(25);
+    for i in 0..NOTES {
+        let n = SaveNote {
+            title: format!("Fixture note {i:03}"),
+            body: format!("# Note {i}\n\n{filler}"),
+            tags: vec![NOTE_TAGS[i % 6].into(), NOTE_TAGS[(i + 1) % 6].into()],
+            pinned: i % 50 == 0,
+            ..SaveNote::default()
+        };
+        create_note(store, &cfg, ctx, n).await?;
+    }
+    Ok(())
 }
 
 const EDGES: usize = 1000;

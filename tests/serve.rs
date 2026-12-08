@@ -97,6 +97,20 @@ async fn seed_is_deterministic() {
     assert_eq!(count("SELECT count(*) FROM documents"), 200);
     assert_eq!(count("SELECT count(*) FROM document_versions"), 50);
     assert!(count("SELECT min(size) FROM documents") >= 2000);
+    assert_eq!(count("SELECT count(*) FROM notes WHERE kind = 'note'"), 300);
+    assert!(count("SELECT min(size) FROM notes WHERE kind = 'note'") >= 1024);
+    assert_eq!(count("SELECT count(*) FROM note_tags"), 600);
+    let notes = |d: &tempfile::TempDir| -> Vec<(String, String)> {
+        let c = raw(&db_path(d));
+        let mut st = c
+            .prepare("SELECT title, body FROM notes ORDER BY id")
+            .unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(notes(&d1), notes(&d2));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

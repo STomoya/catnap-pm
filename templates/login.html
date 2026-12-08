@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"{% if let Some(t) = theme %} data-theme="{{ t }}"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · catnap</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main class="login">
+<form class="pn f stack" method="post" action="/login">
+<span class="pt acc">catnap · log in</span>
+<img src="/logo.svg" alt="catnap">
+{% if let Some(e) = error %}<p class="err-inline" role="alert">{{ e }}</p>{% endif %}
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+<input type="hidden" name="next" value="{{ next }}">
+<button class="btn pr" type="submit">Log in</button>
+</form>
+</main>
+</body>
+</html>

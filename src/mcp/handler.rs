@@ -298,6 +298,7 @@ async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Valu
         add_actual_minutes: a.add_actual_minutes,
         is_milestone: a.is_milestone,
         archived: a.archived,
+        sort_order: None,
         labels_add: a.labels_add,
         labels_remove: a.labels_remove,
         depends_on_add: dep_specs(a.depends_on_add)?,

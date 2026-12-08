@@ -5,16 +5,22 @@ pub mod deps;
 pub mod documents;
 pub mod error;
 pub mod events;
+pub mod filters;
 pub(crate) mod graph;
 pub mod idempotency;
+pub mod notes;
+pub mod ordering;
 pub mod projects;
 pub mod schedule;
 pub mod search;
+pub mod secrets;
+pub mod sessions;
 pub(crate) mod shift;
 pub mod store;
 pub mod task_list;
 pub mod tasks;
 pub mod types;
+pub mod undo;
 
 use std::fmt;
 

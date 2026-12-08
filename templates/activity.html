@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
+{% block toolbar %}
+<form class="bar" method="get" action="/activity">
+<label class="sr" for="aa">Actor</label><input id="aa" type="text" name="actor" value="{{ actor }}" placeholder="actor (me, agent:name)">
+<label class="sr" for="at">Task</label><input id="at" type="text" name="task" value="{{ task }}" placeholder="task (CAT-1)">
+<button class="btn" type="submit">Filter</button>
+<a class="btn" href="/activity">Reset</a>
+</form>
+{% endblock %}
+{% block main %}
+<main class="page">
+<section class="pn wide f" aria-label="Activity">
+<span class="pt acc">Activity</span>
+{{ feed|safe }}
+</section>
+</main>
+{% endblock %}

@@ -414,3 +414,47 @@ fn conflict(d: DocRow) -> Error {
         Err(e) => Error::Internal(e.to_string()),
     }
 }
+
+/// A stored earlier revision of a document.
+#[derive(Debug, Clone, Serialize)]
+pub struct DocVersion {
+    pub revision: i64,
+    pub size: i64,
+    pub actor: String,
+    pub created_at: String,
+}
+
+/// Stored earlier revisions, newest first; the current revision is not included.
+pub async fn document_history(
+    store: &Store,
+    project: &ProjectKey,
+    path: &str,
+) -> Result<Vec<DocVersion>, Error> {
+    let path = normalize_path(path)?;
+    let project = project.clone();
+    store
+        .read(move |c| {
+            let d = find_doc(c, &project, &path)?;
+            Ok(docs::history(c, d.id)?
+                .into_iter()
+                .map(|(revision, size, actor, created_at)| DocVersion {
+                    revision,
+                    size,
+                    actor,
+                    created_at,
+                })
+                .collect())
+        })
+        .await
+}
+
+/// `(live documents, bytes stored)` for the project, measured the way the limits count them.
+pub async fn document_usage(store: &Store, project: &ProjectKey) -> Result<(i64, i64), Error> {
+    let project = project.clone();
+    store
+        .read(move |c| {
+            let pid = project_id(c, &project)?;
+            Ok((docs::live_count(c, pid)?, docs::project_bytes(c, pid)?))
+        })
+        .await
+}

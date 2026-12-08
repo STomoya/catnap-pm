@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use jiff::civil::Date;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -6,11 +8,11 @@ use serde_json::Value;
 use crate::core::deps::{self, DepSpec};
 use crate::core::events::Diff;
 use crate::core::idempotency::{self, Idem, Replayable};
-use crate::core::shift;
 use crate::core::store::tasks::{InsertTask, TaskRow};
 use crate::core::store::{self, Store, Tx};
 use crate::core::types::{ProjectKey, Status, TaskKey, now_utc, parse_date};
 use crate::core::{Ctx, Error};
+use crate::core::{ordering, shift};
 
 pub use crate::core::task_list::{Sort, TaskFilter, TaskListItem, TaskPage, TaskQuery, list_tasks};
 
@@ -393,6 +395,17 @@ pub(crate) fn load_task(conn: &Connection, r: TaskRow) -> Result<Task, Error> {
     })
 }
 
+impl From<&Task> for TaskBrief {
+    fn from(t: &Task) -> TaskBrief {
+        TaskBrief {
+            key: t.key.clone(),
+            title: t.title.clone(),
+            status: t.status,
+            revision: t.revision,
+        }
+    }
+}
+
 pub(crate) fn brief(r: TaskRow) -> Result<TaskBrief, Error> {
     Ok(TaskBrief {
         status: Status::parse(&r.status).map_err(|e| Error::Internal(e.to_string()))?,
@@ -492,6 +505,8 @@ pub struct TaskPatch {
     pub add_actual_minutes: Option<i64>,
     pub is_milestone: Option<bool>,
     pub archived: Option<bool>,
+    /// Board position; set by `reorder_task`, which computes it from the neighbours.
+    pub sort_order: Option<f64>,
     pub labels_add: Vec<String>,
     pub labels_remove: Vec<String>,
     pub depends_on_add: Vec<DepSpec>,
@@ -521,8 +536,10 @@ pub async fn update_task(
         .await
 }
 
-struct ValidPatch {
+pub(crate) struct ValidPatch {
     raw: TaskPatch,
+    /// False for undo, whose transaction already holds an inverse for every cascaded subtask.
+    cascade: bool,
     start_date: Option<Option<Date>>,
     due_date: Option<Option<Date>>,
     labels_add: Vec<String>,
@@ -545,6 +562,11 @@ impl ValidPatch {
             )));
         }
         raw.priority.map(validate_priority).transpose()?;
+        if raw.sort_order.is_some_and(|o| !o.is_finite()) {
+            return Err(Error::Validation(
+                "sort_order must be a finite number".into(),
+            ));
+        }
         validate_estimate(raw.estimate_minutes.flatten())?;
         validate_time_log(&raw)?;
         deps::validate_specs(&raw.depends_on_add, &raw.depends_on_remove)?;
@@ -560,12 +582,24 @@ impl ValidPatch {
             )));
         }
         Ok(ValidPatch {
+            cascade: true,
             start_date: patch_date("start_date", &raw.start_date)?,
             due_date: patch_date("due_date", &raw.due_date)?,
             labels_add,
             labels_remove,
             raw,
         })
+    }
+}
+
+impl ValidPatch {
+    /// An undo patch: may subtract logged time, and never cascades archive state.
+    pub(crate) fn for_undo(mut raw: TaskPatch) -> Result<ValidPatch, Error> {
+        let minutes = raw.add_actual_minutes.take();
+        let mut v = ValidPatch::new(raw)?;
+        v.raw.add_actual_minutes = minutes;
+        v.cascade = false;
+        Ok(v)
     }
 }
 
@@ -607,6 +641,7 @@ struct Fields {
     actual_minutes: i64,
     is_milestone: bool,
     archived_at: Option<String>,
+    sort_order: f64,
 }
 
 impl Fields {
@@ -624,6 +659,7 @@ impl Fields {
             actual_minutes: t.actual_minutes,
             is_milestone: t.is_milestone,
             archived_at: t.archived_at.clone(),
+            sort_order: t.sort_order,
         }
     }
 
@@ -643,10 +679,11 @@ impl Fields {
         d.field("actual_minutes", &self.actual_minutes, &new.actual_minutes);
         d.field("is_milestone", &self.is_milestone, &new.is_milestone);
         d.field("archived_at", &self.archived_at, &new.archived_at);
+        d.field("sort_order", &self.sort_order, &new.sort_order);
     }
 }
 
-fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, Error> {
+pub(crate) fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, Error> {
     let row = find_task(tx.conn(), key)?;
     if p.raw.expected_revision.is_some_and(|r| r != row.revision) {
         return Err(conflict(tx.conn(), row));
@@ -681,13 +718,17 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
     persist(tx.conn(), id, revision, &new)?;
     let action = event_action(&old, &new, &diff);
     tx.event("task", id, action, Some(&diff), p.raw.note.as_deref())?;
-    let mut changed = cascade_archive(
-        tx,
-        id,
-        &old.archived_at,
-        &new.archived_at,
-        p.raw.note.as_deref(),
-    )?;
+    let mut changed = if p.cascade {
+        cascade_archive(
+            tx,
+            id,
+            &old.archived_at,
+            &new.archived_at,
+            p.raw.note.as_deref(),
+        )?
+    } else {
+        Vec::new()
+    };
     if p.raw.shift_dependents && moved_later(&old, &new) {
         for s in shift_dependents(tx, id, &new, p.raw.note.as_deref())? {
             changed.retain(|c| c.key != s.key);
@@ -717,6 +758,7 @@ fn merge(
         new.body = v.clone();
     }
     new.status = r.status.unwrap_or(old.status);
+    new.sort_order = r.sort_order.unwrap_or(old.sort_order);
     new.priority = r.priority.unwrap_or(old.priority);
     new.start_date = p.start_date.unwrap_or(old.start_date);
     new.due_date = p.due_date.unwrap_or(old.due_date);
@@ -824,6 +866,7 @@ fn persist(conn: &Connection, id: i64, revision: i64, f: &Fields) -> Result<(), 
             actual_minutes: f.actual_minutes,
             is_milestone: f.is_milestone,
             archived_at: f.archived_at.as_deref(),
+            sort_order: f.sort_order,
         },
     )?;
     if !updated {
@@ -930,4 +973,105 @@ fn conflict(conn: &Connection, row: TaskRow) -> Error {
         },
         Err(e) => e,
     }
+}
+
+/// A board move: the card lands between `after` (above) and `before` (below), optionally in another column.
+#[derive(Debug, Clone, Default)]
+pub struct Reorder {
+    pub status: Option<Status>,
+    pub after: Option<TaskKey>,
+    pub before: Option<TaskKey>,
+    pub expected_revision: Option<i64>,
+}
+
+/// Moves a task on the board in one transaction, renumbering the column when the gap runs out.
+pub async fn reorder_task(
+    store: &Store,
+    ctx: &Ctx,
+    key: &TaskKey,
+    r: Reorder,
+) -> Result<TaskWrite, Error> {
+    let key = key.clone();
+    store
+        .write(ctx, move |tx| apply_reorder(tx, &key, &r))
+        .await
+}
+
+fn apply_reorder(tx: &mut Tx, key: &TaskKey, r: &Reorder) -> Result<TaskWrite, Error> {
+    let row = find_task(tx.conn(), key)?;
+    if r.expected_revision.is_some_and(|v| v != row.revision) {
+        return Err(conflict(tx.conn(), row));
+    }
+    let status = match r.status {
+        Some(s) => s,
+        None => Status::parse(&row.status)?,
+    };
+    let mut prev = neighbour(tx.conn(), key, status, r.after.as_ref())?;
+    let mut next = neighbour(tx.conn(), key, status, r.before.as_ref())?;
+    if ordering::needs_renumber(prev.map(|n| n.1), next.map(|n| n.1)) {
+        let fresh = renumber(tx, &row.project, status, row.id)?;
+        let at =
+            |n: Option<(i64, f64)>| n.map(|(id, o)| (id, fresh.get(&id).copied().unwrap_or(o)));
+        prev = at(prev);
+        next = at(next);
+    }
+    let patch = TaskPatch {
+        expected_revision: Some(row.revision),
+        status: Some(status),
+        sort_order: Some(ordering::midpoint(prev.map(|n| n.1), next.map(|n| n.1))),
+        ..TaskPatch::default()
+    };
+    apply_update(tx, key, ValidPatch::new(patch)?)
+}
+
+/// `(id, sort_order)` of a neighbour, which must be another task in the same project.
+/// A neighbour archived or moved out of the column since the page was drawn is ignored.
+fn neighbour(
+    conn: &Connection,
+    moving: &TaskKey,
+    status: Status,
+    k: Option<&TaskKey>,
+) -> Result<Option<(i64, f64)>, Error> {
+    let Some(k) = k else { return Ok(None) };
+    if k.project != moving.project {
+        return Err(Error::Validation(format!("{k} is in another project")));
+    }
+    if k.seq == moving.seq {
+        return Err(Error::Validation(
+            "a task cannot be its own neighbour".into(),
+        ));
+    }
+    let row = find_task(conn, k)?;
+    if row.archived_at.is_some() || row.status != status.as_str() {
+        return Ok(None);
+    }
+    Ok(Some((row.id, row.sort_order)))
+}
+
+/// Spreads a column out to 1.0, 2.0, … leaving the moving task alone; returns the new positions by id.
+fn renumber(
+    tx: &mut Tx,
+    project: &str,
+    status: Status,
+    moving: i64,
+) -> Result<HashMap<i64, f64>, Error> {
+    let mut fresh = HashMap::new();
+    let column = store::tasks::column(tx.conn(), project, status.as_str())?;
+    for (i, (id, revision, old)) in column.into_iter().filter(|c| c.0 != moving).enumerate() {
+        let new = (i + 1) as f64;
+        fresh.insert(id, new);
+        if old == new {
+            continue;
+        }
+        if !store::tasks::set_sort_order(tx.conn(), id, revision, new)? {
+            return Err(Error::Internal(format!(
+                "task {id} changed inside its own transaction"
+            )));
+        }
+        let mut d = Diff::default();
+        d.field("sort_order", &old, &new);
+        d.field("revision", &revision, &(revision + 1));
+        tx.event("task", id, "reorder", Some(&d), None)?;
+    }
+    Ok(fresh)
 }

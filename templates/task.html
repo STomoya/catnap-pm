@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ t.key }} {{ t.title }}{% endblock %}
+{% block toolbar %}
+<div class="bar">
+<a class="acc" href="/p/{{ t.project }}/board">{{ t.project }}</a>
+<b>{{ t.key }}</b><span class="m">rev {{ t.revision }} · by {{ t.created_by }} · updated {{ t.updated_at }}</span>
+{% if t.archived_at.is_some() %}<span class="warn">archived</span>{% endif %}
+</div>
+{% endblock %}
+{% block main %}
+{% if let Some((msg, detail)) = error %}<div class="msg err" role="alert"><span class="bad">{{ msg }}</span>{% if let Some(d) = detail %}<span>{{ d }}</span>{% endif %}</div>{% endif %}
+<main class="page">
+<section class="pn wide f" aria-label="Task">
+<span class="pt acc">{{ t.key }} · rev {{ t.revision }}</span>
+<div class="row">
+<span class="chip st-{{ t.status.as_str() }}">{{ status_label }}</span>
+<span class="chip{% if t.priority == 0 %} p0{% endif %}">P{{ t.priority }}</span>
+{% if t.is_milestone %}<span class="chip">milestone</span>{% endif %}
+{% for l in t.labels %}<span class="chip">{{ l }}</span>{% endfor %}
+</div>
+<h1>{{ t.title }}</h1>
+<div class="row m">
+{% if t.start_date.is_some() || t.due_date.is_some() %}<span>{% if let Some(d) = t.start_date %}{{ d }}{% endif %} → {% if let Some(d) = t.due_date %}{{ d }}{% endif %}</span>{% endif %}
+{% if let Some(e) = t.estimate_minutes %}<span>{{ t.actual_minutes }}m / {{ e }}m</span>{% endif %}
+{% if let Some(p) = t.subtask_progress %}<span>subtasks {{ p.done }}/{{ p.total }}</span>{% endif %}
+{% if let Some(p) = t.parent %}<span>parent <a href="/t/{{ p }}">{{ p }}</a></span>{% endif %}
+</div>
+<article class="md">{{ body_html|safe }}</article>
+<p class="sec">depends on</p>
+{% for d in depends_on %}<div class="ln"><a href="/t/{{ d.task }}">{{ d.task }}</a><span class="grow">{{ d.title }}</span><span class="m">{{ d.dep_type.as_str() }}{% if d.lag_days != 0 %} {{ d.lag_days }}d{% endif %}</span><span class="st-{{ d.status.as_str() }}">{{ self.label(d.status) }}</span></div>{% endfor %}
+{% if depends_on.is_empty() %}<p class="m">nothing</p>{% endif %}
+<p class="sec">blocks</p>
+{% for d in dependents %}<div class="ln"><a href="/t/{{ d.task }}">{{ d.task }}</a><span class="grow">{{ d.title }}</span><span class="m">{{ d.dep_type.as_str() }}</span><span class="st-{{ d.status.as_str() }}">{{ self.label(d.status) }}</span></div>{% endfor %}
+{% if dependents.is_empty() %}<p class="m">nothing</p>{% endif %}
+{% if !subtasks.is_empty() %}
+<p class="sec">subtasks</p>
+{% for c in subtasks %}<div class="ln"><a href="/t/{{ c.key }}">{{ c.key }}</a><span class="grow">{{ c.title }}</span><span class="st-{{ c.status.as_str() }}">{{ self.label(c.status) }}</span></div>{% endfor %}
+{% endif %}
+<details class="sec-d"><summary class="sec">activity</summary>{{ feed|safe }}</details>
+<p class="sec" id="comments">comments {{ comments.len() }}</p>
+{% for c in comments %}<div class="ln"><span class="acc">{{ c.author }}</span><div class="grow md">{{ c.html|safe }}</div><span class="m">{{ c.at }}</span></div>{% endfor %}
+<form class="stack" method="post" action="/ui/tasks/{{ t.key }}/comments">
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<label class="sr" for="cbody">Comment</label>
+<textarea id="cbody" name="body" rows="3" data-key="m" placeholder="comment (markdown)" required></textarea>
+<div class="row"><button class="btn" type="submit" title="Comment (m)">Comment</button></div>
+</form>
+</section>
+<form class="pn stack" method="post" action="/ui/tasks/{{ t.key }}/edit" data-save>
+<span class="pt">Edit (e)</span>
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<input type="hidden" name="revision" value="{{ form.revision }}">
+<label for="e-title">Title</label>
+<input id="e-title" name="title" type="text" value="{{ form.title }}" required maxlength="500" data-key="e">
+<label for="e-body">Body (markdown)</label>
+<textarea id="e-body" name="body" rows="10">
+{{ form.body }}</textarea>
+<div class="row">
+<label for="e-status">Status</label>
+<select id="e-status" name="status">{% for s in statuses %}<option value="{{ s.as_str() }}"{% if s.as_str() == form.status %} selected{% endif %}>{{ self.label(s) }}</option>{% endfor %}</select>
+<label for="e-pri">Priority</label>
+<select id="e-pri" name="priority">{% for p in 0..5 %}<option value="{{ p }}"{% if p.to_string() == form.priority %} selected{% endif %}>P{{ p }}</option>{% endfor %}</select>
+<label class="ck"><input type="checkbox" name="milestone" value="1"{% if form.milestone %} checked{% endif %}>milestone</label>
+</div>
+<div class="row">
+<label for="e-start">Start</label><input id="e-start" name="start_date" type="date" value="{{ form.start_date }}">
+<label for="e-due">Due</label><input id="e-due" name="due_date" type="date" value="{{ form.due_date }}">
+<label class="ck"><input type="checkbox" name="shift_dependents" value="1">shift dependents</label>
+</div>
+<div class="row">
+<label for="e-est">Estimate (min)</label><input id="e-est" name="estimate_minutes" type="number" min="0" value="{{ form.estimate_minutes }}">
+<label for="e-parent">Parent</label><input id="e-parent" name="parent" type="text" value="{{ form.parent }}" placeholder="CAT-1">
+</div>
+<label for="e-labels">Labels (comma separated)</label>
+<input id="e-labels" name="labels" type="text" value="{{ form.labels }}">
+<fieldset class="stack">
+<legend>Dependencies</legend>
+{% for d in depends_on %}<label class="ck"><input type="checkbox" name="rm_dep_{{ d.task }}" value="1">remove {{ d.task }} ({{ d.dep_type.as_str() }})</label>{% endfor %}
+<div class="row">
+<label for="e-dep">Add</label><input id="e-dep" name="dep_task" type="text" placeholder="CAT-2">
+<label class="sr" for="e-dtype">Type</label><select id="e-dtype" name="dep_type">{% for d in dep_types %}<option value="{{ d }}">{{ d }}</option>{% endfor %}</select>
+<label for="e-lag">lag</label><input id="e-lag" name="dep_lag" type="number" value="0">
+</div>
+</fieldset>
+<label for="e-note">Note (why, shown in Activity)</label>
+<input id="e-note" name="note" type="text" maxlength="1000">
+<div class="row"><button class="btn pr" type="submit" title="Save (Ctrl+S)">Save</button></div>
+</form>
+<form class="row" method="post" action="/ui/tasks/{{ t.key }}/{% if t.archived_at.is_some() %}unarchive{% else %}archive{% endif %}">
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<input type="hidden" name="revision" value="{{ t.revision }}">
+<button class="btn dg" type="submit">{% if t.archived_at.is_some() %}Unarchive{% else %}Archive{% endif %}</button>
+</form>
+</main>
+{% endblock %}
+{% block keys %}<span><span class="k">e</span> edit</span><span><span class="k">^s</span> save</span>{% endblock %}

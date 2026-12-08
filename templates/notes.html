@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Notes{% endblock %}
+{% block toolbar %}
+<form class="bar" method="get" action="/notes" role="search">
+<label class="sr" for="nq">Search notes</label><input id="nq" type="search" name="q" value="{{ q }}" placeholder="search notes" data-filter>
+<label class="sr" for="ntag">Tag</label><input id="ntag" type="text" name="tag" value="{{ tag }}" placeholder="tag">
+{% if trash %}<input type="hidden" name="trash" value="1">{% endif %}
+<button class="btn" type="submit">Search</button>
+<a class="btn" href="/notes" data-key="n">New note</a>
+{% if trash %}<a class="btn" href="/notes">Notes</a>{% else %}<a class="btn" href="/notes?trash=1">Trash</a>{% endif %}
+</form>
+{% endblock %}
+{% block main %}
+<p class="msg warn">Not for secrets: stored as plain text.</p>
+<main class="page">
+<nav class="pn narrow f" aria-label="{% if trash %}Trash{% else %}Notes{% endif %}">
+<span class="pt acc">{% if trash %}Trash{% else %}Notes{% endif %} · {{ notes.len() }}</span>
+{% for n in notes %}<div class="ln"><a class="grow wrap" href="/notes?id={{ n.id }}">{% if n.pinned %}★ {% endif %}{{ n.title }}</a>{% for t in n.tags %}<span class="chip">{{ t }}</span>{% endfor %}</div>{% endfor %}
+{% if notes.is_empty() %}<p class="m">No notes.</p>{% endif %}
+</nav>
+{% if let Some(v) = viewed %}
+<section class="pn wide f" aria-label="{{ v.note.info.title }}">
+<span class="pt acc">{{ v.note.info.title }} · rev {{ v.note.info.revision }}</span>
+<div class="row m"><span>updated {{ v.note.info.updated_at }}</span><span>{{ v.note.info.size }} bytes</span>{% if v.note.info.archived_at.is_some() %}<span class="warn">in Trash</span>{% endif %}</div>
+<article class="md">{{ v.html|safe }}</article>
+{% if v.note.info.archived_at.is_some() %}
+<form method="post" action="/ui/notes/{{ v.note.info.id }}/restore"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><button class="btn" type="submit">Restore</button></form>
+{% else %}
+<form class="stack" id="note-form" data-note-form data-id="{{ v.note.info.id }}" data-rev="{{ v.note.info.revision }}" data-save>
+<p class="sec">edit</p>
+<label for="n-title">Title</label><input id="n-title" name="title" type="text" value="{{ v.note.info.title }}" required maxlength="200">
+<label for="n-tags">Tags (comma separated)</label><input id="n-tags" name="tags" type="text" value="{{ v.note.info.tags.join(", ") }}">
+<label class="ck"><input type="checkbox" name="pinned" value="1"{% if v.note.info.pinned %} checked{% endif %}>pinned</label>
+<label for="n-body">Body (markdown)</label>
+<div class="split"><textarea id="n-body" name="body" rows="18" hx-post="/ui/notes/preview" hx-trigger="input changed delay:500ms" hx-target="#preview">
+{{ v.note.body }}</textarea><div id="preview" class="md" aria-live="polite">{{ v.html|safe }}</div></div>
+<div class="row"><button class="btn pr" type="submit" title="Save (Ctrl+S)">Save</button></div>
+</form>
+<form method="post" action="/ui/notes/{{ v.note.info.id }}/archive"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><button class="btn dg" type="submit">Move to Trash</button></form>
+{% endif %}
+<p class="sec">history</p>
+{% for h in v.history %}<div class="ln"><span>rev {{ h.revision }}</span><span class="grow wrap">{{ h.title }}</span><span class="m">{{ h.created_at }} · {{ h.size }}B</span>
+{% if v.note.info.archived_at.is_none() %}<form method="post" action="/ui/notes/{{ v.note.info.id }}/versions/{{ h.revision }}/restore"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="revision" value="{{ v.note.info.revision }}"><button class="btn" type="submit">Restore</button></form>{% endif %}</div>{% endfor %}
+{% if v.history.is_empty() %}<p class="m">No earlier revisions stored.</p>{% endif %}
+</section>
+{% else %}
+{% if !trash %}
+<form class="pn wide stack" id="note-form" data-note-form data-id="" data-rev="" data-save>
+<span class="pt acc">New note</span>
+<label for="n-title">Title</label><input id="n-title" name="title" type="text" required maxlength="200" data-new-task>
+<label for="n-tags">Tags (comma separated)</label><input id="n-tags" name="tags" type="text">
+<label class="ck"><input type="checkbox" name="pinned" value="1">pinned</label>
+<label for="n-body">Body (markdown)</label>
+<div class="split"><textarea id="n-body" name="body" rows="18" hx-post="/ui/notes/preview" hx-trigger="input changed delay:500ms" hx-target="#preview"></textarea><div id="preview" class="md" aria-live="polite"></div></div>
+<div class="row"><button class="btn pr" type="submit" title="Save (Ctrl+S)">Create</button></div>
+</form>
+{% endif %}
+{% endif %}
+</main>
+{% include "_secret_dialog.html" %}
+{% endblock %}
+{% block keys %}<span><span class="k">n</span> new</span><span><span class="k">^s</span> save</span>{% endblock %}

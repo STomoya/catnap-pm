@@ -1,0 +1,8 @@
+htmx 2.0.11 (0BSD) https://github.com/bigskysoftware/htmx
+JetBrains Mono 2.304 (OFL-1.1) https://github.com/JetBrains/JetBrainsMono
+
+d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717  htmx/htmx.min.js
+d3d2456f76414f2456104660ebd65aff1c04cd7966b942bdabd63f3cdb316a38  htmx/LICENSE
+c503cc5ec5f8b2c7666b7ecda1adf44bd45f2e6579b2eba0fc292150416588a2  jetbrains-mono/JetBrainsMono-Bold.woff2
+a9cb1cd82332b23a47e3a1239d25d13c86d16c4220695e34b243effa999f45f2  jetbrains-mono/JetBrainsMono-Regular.woff2
+30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad  jetbrains-mono/OFL.txt

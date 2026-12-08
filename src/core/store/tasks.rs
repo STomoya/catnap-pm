@@ -59,6 +59,7 @@ pub(crate) struct UpdateTask<'a> {
     pub actual_minutes: i64,
     pub is_milestone: bool,
     pub archived_at: Option<&'a str>,
+    pub sort_order: f64,
 }
 
 pub(crate) const SELECT: &str =
@@ -162,7 +163,7 @@ pub(crate) fn update(
     Ok(conn.execute(
         "UPDATE tasks SET title = ?1, body = ?2, status = ?3, priority = ?4, parent_id = ?5,
                 start_date = ?6, due_date = ?7, estimate_minutes = ?8, actual_minutes = ?9,
-                is_milestone = ?10, archived_at = ?11, revision = revision + 1
+                is_milestone = ?10, archived_at = ?11, sort_order = ?14, revision = revision + 1
           WHERE id = ?12 AND revision = ?13",
         params![
             t.title,
@@ -177,8 +178,40 @@ pub(crate) fn update(
             t.is_milestone,
             t.archived_at,
             id,
-            revision
+            revision,
+            t.sort_order
         ],
+    )? == 1)
+}
+
+/// Live tasks in one board column, top to bottom: `(id, revision, sort_order)`.
+pub(crate) fn column(
+    conn: &Connection,
+    project: &str,
+    status: &str,
+) -> Result<Vec<(i64, i64, f64)>, Error> {
+    let mut st = conn.prepare(
+        "SELECT id, revision, sort_order FROM tasks
+          WHERE project_id = (SELECT id FROM projects WHERE key = ?1)
+            AND status = ?2 AND archived_at IS NULL
+          ORDER BY sort_order, seq",
+    )?;
+    let rows = st.query_map(params![project, status], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Renumbers one task's position, guarded by the revision read in this transaction.
+pub(crate) fn set_sort_order(
+    conn: &Connection,
+    id: i64,
+    revision: i64,
+    sort_order: f64,
+) -> Result<bool, Error> {
+    Ok(conn.execute(
+        "UPDATE tasks SET sort_order = ?1, revision = revision + 1 WHERE id = ?2 AND revision = ?3",
+        params![sort_order, id, revision],
     )? == 1)
 }
 

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Search{% endblock %}
+{% block toolbar %}
+<form class="bar" method="get" action="/search" role="search">
+<label class="sr" for="sq">Search tasks, comments and documents</label>
+<input id="sq" class="grow" type="search" name="q" value="{{ q }}" placeholder="search tasks, comments, docs" autofocus>
+<button class="btn pr" type="submit">Search</button>
+</form>
+{% endblock %}
+{% block main %}
+<main class="page">
+<section class="pn wide f" aria-label="Results">
+<span class="pt acc">Results · {{ hits.len() }}</span>
+{% if hits.is_empty() && !q.is_empty() %}<p class="m">Nothing found.</p>{% endif %}
+{% for h in hits %}<div class="ln"><span class="chip">{{ h.kind }}</span><div class="grow"><a href="{{ h.href }}">{{ h.label }}</a><div class="m">{{ h.snippet }}</div></div></div>{% endfor %}
+</section>
+</main>
+{% endblock %}
