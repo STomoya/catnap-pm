@@ -427,6 +427,11 @@ pub async fn restore_note_version(
             if r.revision != expected_revision {
                 return Err(conflict(c, r)?);
             }
+            if r.archived_at.is_some() {
+                return Err(Error::Validation(
+                    "this note is in the Trash; restore it before restoring a version".into(),
+                ));
+            }
             let (old_title, body) = store::notes::version(c, id, revision)?.ok_or_else(|| {
                 Error::NotFound(format!("revision {revision} of note {id} is not stored"))
             })?;

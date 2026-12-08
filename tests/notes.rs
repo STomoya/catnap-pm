@@ -596,3 +596,19 @@ async fn notes_write_no_events() {
     clear_clipboard(&s, &cfg(), &me(), false).await.unwrap();
     assert_eq!(count(&d, "SELECT count(*) FROM events"), 0);
 }
+
+#[tokio::test]
+async fn trashed_note_version_cannot_be_restored() {
+    let (_d, s) = store();
+    let c = cfg();
+    let n = mk(&s, &c, "N", "v1").await;
+    let n = update_note(&s, &c, &me(), n.info.id, edit(&n, "v2"))
+        .await
+        .unwrap();
+    archive_note(&s, &me(), n.info.id).await.unwrap();
+    let e = restore_note_version(&s, &c, &me(), n.info.id, 1, n.info.revision)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, Error::Validation(_)), "{e:?}");
+    assert_eq!(get_note(&s, &me(), n.info.id).await.unwrap().body, "v2");
+}

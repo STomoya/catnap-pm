@@ -6,7 +6,7 @@
 <label class="sr" for="ntag">Tag</label><input id="ntag" type="text" name="tag" value="{{ tag }}" placeholder="tag">
 {% if trash %}<input type="hidden" name="trash" value="1">{% endif %}
 <button class="btn" type="submit">Search</button>
-<a class="btn" href="/notes">New note</a>
+<a class="btn" href="/notes" data-key="n">New note</a>
 {% if trash %}<a class="btn" href="/notes">Notes</a>{% else %}<a class="btn" href="/notes?trash=1">Trash</a>{% endif %}
 </form>
 {% endblock %}
@@ -40,7 +40,7 @@
 {% endif %}
 <p class="sec">history</p>
 {% for h in v.history %}<div class="ln"><span>rev {{ h.revision }}</span><span class="grow wrap">{{ h.title }}</span><span class="m">{{ h.created_at }} · {{ h.size }}B</span>
-<form method="post" action="/ui/notes/{{ v.note.info.id }}/versions/{{ h.revision }}/restore"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="revision" value="{{ v.note.info.revision }}"><button class="btn" type="submit">Restore</button></form></div>{% endfor %}
+{% if v.note.info.archived_at.is_none() %}<form method="post" action="/ui/notes/{{ v.note.info.id }}/versions/{{ h.revision }}/restore"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="revision" value="{{ v.note.info.revision }}"><button class="btn" type="submit">Restore</button></form>{% endif %}</div>{% endfor %}
 {% if v.history.is_empty() %}<p class="m">No earlier revisions stored.</p>{% endif %}
 </section>
 {% else %}

@@ -390,3 +390,15 @@ async fn list_events_filters_by_actor_and_task() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn undo_create_refused_while_subtasks_live() {
+    let (d, s) = setup().await;
+    let p = mk(&s, |_| {}).await;
+    let created = last_event(&d);
+    let c = mk(&s, |n| n.parent = Some(k(&p))).await;
+    let e = undo(&s, &me(), created).await.unwrap_err();
+    assert!(matches!(e, Error::Validation(_)), "{e:?}");
+    assert!(get(&s, &p).await.archived_at.is_none());
+    assert!(get(&s, &c).await.archived_at.is_none());
+}

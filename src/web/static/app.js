@@ -222,11 +222,8 @@
       e.preventDefault();
       const ta = form.elements.body;
       const data = await saveJson('PUT', '/ui/clipboard', { body: ta.value });
-      if (!data) return;
-      ta.dataset.rev = String(data.revision);
-      ta.defaultValue = ta.value;
-      $$('[data-clip-rev]').forEach((el) => { el.textContent = String(data.revision); });
-      flash('Saved.', 'ok');
+      // Reload: the history list and each Restore form's revision must match the new revision.
+      if (data) window.location.reload();
     }
   });
 
@@ -248,7 +245,7 @@
   // conflict with the person's own save. htmx and JSON forms are excluded; they don't navigate away.
   document.addEventListener('submit', (e) => {
     const form = e.target;
-    if (form.matches('[hx-post],[hx-put],[hx-patch],[hx-get],[data-note-form],[data-clip-form]')) return;
+    if (form.matches('[method="dialog"],[hx-post],[hx-put],[hx-patch],[hx-get],[data-note-form],[data-clip-form]')) return;
     if (form.dataset.sent) { e.preventDefault(); return; }
     form.dataset.sent = '1';
   });
@@ -276,8 +273,8 @@
       case 'k': done = moveCursor(-1); break;
       case 'Enter': done = openCursor(); break;
       case 'n': {
-        const f = $('[data-new-task]');
-        if (f) { f.focus(); done = true; }
+        const f = $('[data-new-task]') || $('a[data-key="n"]');
+        if (f) { if (f.tagName === 'A') f.click(); else f.focus(); done = true; }
         break;
       }
       case 'f': {
@@ -288,7 +285,7 @@
       case '?': help(); done = true; break;
       default: {
         const el = $(`[data-key="${CSS.escape(e.key)}"]`);
-        if (el && el.tagName === 'A') { el.click(); done = true; }
+        if (el) { if (el.tagName === 'A') el.click(); else el.focus(); done = true; }
       }
     }
     if (done) e.preventDefault();

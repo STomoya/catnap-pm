@@ -242,15 +242,17 @@ fn patch_from(f: &HashMap<String, String>, current: &Task) -> Result<TaskPatch, 
         .map(|l| l.trim().to_string())
         .filter(|l| !l.is_empty())
         .collect();
+    // Labels are global and unique ignoring case, so a case-only change keeps the existing label.
+    let has = |list: &[String], l: &str| list.iter().any(|x| x.eq_ignore_ascii_case(l));
     let labels_add = wanted
         .iter()
-        .filter(|l| !current.labels.contains(l))
+        .filter(|l| !has(&current.labels, l))
         .cloned()
         .collect();
     let labels_remove = current
         .labels
         .iter()
-        .filter(|l| !wanted.contains(l))
+        .filter(|l| !has(&wanted, l))
         .cloned()
         .collect();
     let depends_on_add = match optional("dep_task") {

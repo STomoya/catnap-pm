@@ -1,6 +1,7 @@
 /* Hige design tokens (dark default, light by choice or by the OS), TUI-style components. */
 @font-face { font-family: 'JetBrains Mono'; font-weight: 400; font-display: swap; src: url(/static/vendor/jetbrains-mono/JetBrainsMono-Regular.woff2) format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-weight: 700; font-display: swap; src: url(/static/vendor/jetbrains-mono/JetBrainsMono-Bold.woff2) format('woff2'); }
+[hidden] { display: none !important; }
 
 :root, [data-theme="dark"] {
   --bg: #111214; --surface: #1a1c1f; --ink: #edeef0; --muted: #a4a7ae; --line: #2d3035; --border: #6e737c;

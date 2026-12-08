@@ -35,6 +35,9 @@ fn undo_in_tx(tx: &mut Tx, event_id: i64) -> Result<Vec<TaskBrief>, Error> {
         let key = TaskKey::parse(e.entity_key.as_deref().unwrap_or_default())?;
         let diff: Value = serde_json::from_str(e.diff.as_deref().unwrap_or("{}"))
             .map_err(|err| Error::Internal(format!("event {} diff: {err}", e.id)))?;
+        if e.action == "create" {
+            refuse_if_live_subtasks(tx, e.entity_id, &key, &events)?;
+        }
         let mut patch = inverse(&e.action, &diff)?;
         if !checked.insert(e.entity_id) {
             patch.expected_revision = None;
@@ -60,6 +63,24 @@ fn undo_in_tx(tx: &mut Tx, event_id: i64) -> Result<Vec<TaskBrief>, Error> {
         }
     }
     Ok(changed)
+}
+
+/// Undo cascades nothing, and subtasks added later have no inverse here, so archiving the parent would orphan them.
+fn refuse_if_live_subtasks(
+    tx: &Tx,
+    id: i64,
+    key: &TaskKey,
+    events: &[store::events::Row],
+) -> Result<(), Error> {
+    let later = store::tasks::children(tx.conn(), id)?
+        .into_iter()
+        .any(|c| !events.iter().any(|e| e.entity_id == c.id));
+    if later {
+        return Err(Error::Validation(format!(
+            "cannot undo creating {key}: it has live subtasks; archive them first"
+        )));
+    }
+    Ok(())
 }
 
 /// Number of ancestors above task `id`.

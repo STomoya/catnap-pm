@@ -42,7 +42,7 @@
 <form class="stack" method="post" action="/ui/tasks/{{ t.key }}/comments">
 <input type="hidden" name="csrf" value="{{ chrome.csrf }}">
 <label class="sr" for="cbody">Comment</label>
-<textarea id="cbody" name="body" rows="3" placeholder="comment (markdown)" required></textarea>
+<textarea id="cbody" name="body" rows="3" data-key="m" placeholder="comment (markdown)" required></textarea>
 <div class="row"><button class="btn" type="submit" title="Comment (m)">Comment</button></div>
 </form>
 </section>
@@ -51,7 +51,7 @@
 <input type="hidden" name="csrf" value="{{ chrome.csrf }}">
 <input type="hidden" name="revision" value="{{ form.revision }}">
 <label for="e-title">Title</label>
-<input id="e-title" name="title" type="text" value="{{ form.title }}" required maxlength="500" data-edit>
+<input id="e-title" name="title" type="text" value="{{ form.title }}" required maxlength="500" data-key="e">
 <label for="e-body">Body (markdown)</label>
 <textarea id="e-body" name="body" rows="10">
 {{ form.body }}</textarea>

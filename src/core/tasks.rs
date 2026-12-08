@@ -1006,8 +1006,8 @@ fn apply_reorder(tx: &mut Tx, key: &TaskKey, r: &Reorder) -> Result<TaskWrite, E
         Some(s) => s,
         None => Status::parse(&row.status)?,
     };
-    let mut prev = neighbour(tx.conn(), key, r.after.as_ref())?;
-    let mut next = neighbour(tx.conn(), key, r.before.as_ref())?;
+    let mut prev = neighbour(tx.conn(), key, status, r.after.as_ref())?;
+    let mut next = neighbour(tx.conn(), key, status, r.before.as_ref())?;
     if ordering::needs_renumber(prev.map(|n| n.1), next.map(|n| n.1)) {
         let fresh = renumber(tx, &row.project, status, row.id)?;
         let at =
@@ -1024,10 +1024,12 @@ fn apply_reorder(tx: &mut Tx, key: &TaskKey, r: &Reorder) -> Result<TaskWrite, E
     apply_update(tx, key, ValidPatch::new(patch)?)
 }
 
-/// `(id, sort_order)` of a neighbour, which must be another live task in the same project.
+/// `(id, sort_order)` of a neighbour, which must be another task in the same project.
+/// A neighbour archived or moved out of the column since the page was drawn is ignored.
 fn neighbour(
     conn: &Connection,
     moving: &TaskKey,
+    status: Status,
     k: Option<&TaskKey>,
 ) -> Result<Option<(i64, f64)>, Error> {
     let Some(k) = k else { return Ok(None) };
@@ -1040,6 +1042,9 @@ fn neighbour(
         ));
     }
     let row = find_task(conn, k)?;
+    if row.archived_at.is_some() || row.status != status.as_str() {
+        return Ok(None);
+    }
     Ok(Some((row.id, row.sort_order)))
 }
 

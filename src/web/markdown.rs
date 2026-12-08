@@ -4,7 +4,7 @@
 
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 
-const COPY_BUTTON: &str = r#"<div class="code"><button type="button" class="btn ib copy" data-copy aria-label="Copy code" title="Copy (y)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5h7v8h-7zM3.5 10.5v-8h7"/></svg></button>"#;
+const COPY_BUTTON: &str = r#"<div class="code"><button type="button" class="btn ib copy" data-copy aria-label="Copy code" title="Copy"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5h7v8h-7zM3.5 10.5v-8h7"/></svg></button>"#;
 
 pub fn render(src: &str) -> String {
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;

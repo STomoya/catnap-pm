@@ -496,3 +496,15 @@ async fn task_editor_keeps_leading_newline() {
     let html = body(get_as(&a, &format!("/t/{k}"), &au).await).await;
     assert!(html.contains(">\n\nfirst</textarea>"), "{html}");
 }
+
+#[tokio::test]
+async fn label_case_change_saves() {
+    let a = app().await;
+    let au = login(&a).await;
+    project(&a.store, "CAT").await;
+    let k = task(&a, "t", |n| n.labels = vec!["UI".into()]).await;
+    let t = current(&a, &k).await;
+    let res = save(&a, &au, &k, edit_fields(&t, "1", &[("labels", "ui, web")])).await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(current(&a, &k).await.labels, vec!["UI", "web"]);
+}

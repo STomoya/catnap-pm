@@ -329,3 +329,23 @@ async fn editors_keep_leading_newline() {
     let html = body(get_as(&a, &format!("/notes?id={}", n["id"]), &au).await).await;
     assert!(html.contains(">\n\nnote</textarea>"), "{html}");
 }
+
+#[tokio::test]
+async fn trashed_note_hides_version_restore() {
+    let a = app().await;
+    let au = login(&a).await;
+    let n = new_note(&a, &au, "N", "one").await;
+    let id = n["id"].as_i64().unwrap();
+    send_json(
+        &a,
+        "PUT",
+        &format!("/ui/notes/{id}"),
+        &json!({"title": "N", "body": "two", "expected_revision": 1}),
+        &au,
+    )
+    .await;
+    post_form(&a, &format!("/ui/notes/{id}/archive"), &[], &au).await;
+    let html = body(get_as(&a, &format!("/notes?id={id}"), &au).await).await;
+    assert!(html.contains("rev 1"), "history still listed: {html}");
+    assert!(!html.contains("/versions/1/restore"), "{html}");
+}

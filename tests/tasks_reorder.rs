@@ -163,3 +163,24 @@ async fn neighbour_in_other_project_rejected() {
         .unwrap_err();
     assert!(matches!(e, Error::Validation(_)), "{e:?}");
 }
+
+#[tokio::test]
+async fn stale_neighbour_from_other_column_is_ignored() {
+    let (_d, s) = setup().await;
+    let a = mk(&s, "CAT", "a").await;
+    let b = mk(&s, "CAT", "b").await;
+    let c = mk(&s, "CAT", "c").await;
+    reorder_task(&s, &me(), &k(&a), mv(1, None, Some(&c), None))
+        .await
+        .unwrap();
+    let p = TaskPatch {
+        status: Some(Status::Done),
+        ..TaskPatch::default()
+    };
+    tasks::update_task(&s, &me(), &k(&a), p).await.unwrap();
+    let status = get(&s, &b).await.status;
+    reorder_task(&s, &me(), &k(&c), mv(1, Some(status), Some(&a), Some(&b)))
+        .await
+        .unwrap();
+    assert_eq!(column(&s, &[b.clone(), c.clone()]).await, vec![c, b]);
+}
