@@ -12,6 +12,7 @@ pub mod ordering;
 pub mod projects;
 pub mod schedule;
 pub mod search;
+pub mod secrets;
 pub mod sessions;
 pub(crate) mod shift;
 pub mod store;
