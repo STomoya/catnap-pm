@@ -3,6 +3,7 @@ pub mod list;
 pub mod login;
 pub mod projects;
 pub mod search;
+pub mod settings;
 pub mod task;
 
 use askama::Template;

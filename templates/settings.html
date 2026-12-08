@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+<main class="page">
+{% if let Some(t) = minted %}
+<section class="pn wide f" aria-label="New token">
+<span class="pt ok">Token created · copy it now, it is not shown again</span>
+<p>{{ t.info.name }} · {{ t.info.scope.as_str() }}</p>
+<div class="code"><button type="button" class="btn ib copy" data-copy data-copy-target="#new-token" aria-label="Copy token">copy</button><input id="new-token" class="grow" type="text" readonly value="{{ t.plaintext }}"></div>
+</section>
+{% endif %}
+{% if let Some(e) = error %}<div class="msg err" role="alert">{{ e }}</div>{% endif %}
+<section class="pn wide f" aria-label="API tokens">
+<span class="pt acc">API tokens · {{ tokens.len() }}</span>
+<div class="tbl-wrap"><table class="tb">
+<thead><tr><th>NAME</th><th>PREFIX</th><th>SCOPE</th><th>CREATED</th><th>LAST USED</th><th></th></tr></thead>
+<tbody>
+{% for t in tokens %}<tr>
+<td>{{ t.name }}</td><td class="m">{{ t.prefix }}…</td><td>{{ t.scope.as_str() }}</td><td class="m">{{ t.created_at }}</td>
+<td class="m">{% if let Some(u) = t.last_used_at %}{{ u }}{% else %}never{% endif %}</td>
+<td>{% if let Some(r) = t.revoked_at %}<span class="m">revoked {{ r }}</span>{% else %}<form method="post" action="/settings/tokens/{{ t.name }}/revoke"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><button class="btn dg" type="submit">Revoke</button></form>{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% if tokens.is_empty() %}<p class="m">No tokens yet. Create one for each agent that should reach /mcp.</p>{% endif %}
+</section>
+<form class="pn narrow stack" method="post" action="/settings/tokens" autocomplete="off">
+<span class="pt">New token</span>
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<label for="tname">Name (becomes the actor agent:&lt;name&gt;)</label>
+<input id="tname" name="name" type="text" required maxlength="40" pattern="[a-z0-9][a-z0-9_\-]*">
+<label for="tscope">Scope</label>
+<select id="tscope" name="scope"><option value="write">write</option><option value="read">read</option></select>
+<label for="tpw">Your password</label>
+<input id="tpw" name="password" type="password" required autocomplete="current-password">
+<button class="btn pr" type="submit">Create token</button>
+</form>
+</main>
+{% endblock %}

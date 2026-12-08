@@ -33,20 +33,7 @@ pub struct SessionUser {
 
 /// Verifies the owner's password and opens a session that expires after 30 days of inactivity.
 pub async fn login(store: &Store, password: String, now: Timestamp) -> Result<NewSession, Error> {
-    let phc = store
-        .read(|c| store::sessions::password_hash(c, OWNER))
-        .await?
-        .ok_or_else(|| {
-            Error::Validation(
-                "login is disabled until a password is set with `catnap set-password`".into(),
-            )
-        })?;
-    let ok = tokio::task::spawn_blocking(move || verify_password(&password, &phc))
-        .await
-        .map_err(|e| Error::Internal(format!("password check: {e}")))?;
-    if !ok {
-        return Err(Error::Validation("wrong password".into()));
-    }
+    check_password(store, OWNER, password).await?;
     let token = random_b64()?;
     let hash = sha256_hex(&token);
     let (created, expires) = (utc_string(now), utc_string(now + LIFETIME));
@@ -132,5 +119,25 @@ fn owner() -> Ctx {
     Ctx {
         user_id: OWNER,
         actor: Actor::Me,
+    }
+}
+
+/// Re-checks a user's password, e.g. before minting a token (spec 10); `Validation` when wrong.
+pub async fn check_password(store: &Store, user_id: i64, password: String) -> Result<(), Error> {
+    let phc = store
+        .read(move |c| store::sessions::password_hash(c, user_id))
+        .await?
+        .ok_or_else(|| {
+            Error::Validation(
+                "login is disabled until a password is set with `catnap set-password`".into(),
+            )
+        })?;
+    let ok = tokio::task::spawn_blocking(move || verify_password(&password, &phc))
+        .await
+        .map_err(|e| Error::Internal(format!("password check: {e}")))?;
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::Validation("wrong password".into()))
     }
 }
