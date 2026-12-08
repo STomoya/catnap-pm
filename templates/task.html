@@ -53,7 +53,8 @@
 <label for="e-title">Title</label>
 <input id="e-title" name="title" type="text" value="{{ form.title }}" required maxlength="500" data-edit>
 <label for="e-body">Body (markdown)</label>
-<textarea id="e-body" name="body" rows="10">{{ form.body }}</textarea>
+<textarea id="e-body" name="body" rows="10">
+{{ form.body }}</textarea>
 <div class="row">
 <label for="e-status">Status</label>
 <select id="e-status" name="status">{% for s in statuses %}<option value="{{ s.as_str() }}"{% if s.as_str() == form.status %} selected{% endif %}>{{ self.label(s) }}</option>{% endfor %}</select>

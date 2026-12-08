@@ -236,3 +236,31 @@ async fn activity_links_document_events() {
     let html = body(get_as(&a, "/activity", &au).await).await;
     assert!(html.contains("/p/CAT/docs?path=spec%2Fa.md"), "{html}");
 }
+
+#[tokio::test]
+async fn browser_crlf_save_keeps_lf_and_is_noop() {
+    let (a, au) = setup().await;
+    doc(&a, "n.md", "a\nb\n", None).await;
+    let fields = [
+        ("path", "n.md"),
+        ("content", "a\r\nb\r\n"),
+        ("revision", "1"),
+        ("note", ""),
+    ];
+    assert_eq!(
+        post_form(&a, "/ui/docs/CAT", &fields, &au).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let d = read_document(&a.store, &cat(), "n.md".into(), None)
+        .await
+        .unwrap();
+    assert_eq!((d.content.as_str(), d.info.revision), ("a\nb\n", 1));
+}
+
+#[tokio::test]
+async fn doc_editor_keeps_leading_newline() {
+    let (a, au) = setup().await;
+    doc(&a, "n.md", "\nfirst", None).await;
+    let html = body(get_as(&a, "/p/CAT/docs/edit?path=n.md", &au).await).await;
+    assert!(html.contains(">\n\nfirst</textarea>"), "{html}");
+}

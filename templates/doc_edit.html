@@ -10,7 +10,8 @@
 <label for="d-path">Path</label>
 <input id="d-path" name="path" type="text" value="{{ path }}" required maxlength="200" placeholder="spec/SPEC.md"{% if !revision.is_empty() %} readonly{% endif %}>
 <label for="d-content">Content</label>
-<textarea id="d-content" name="content" rows="24" class="code-edit">{{ content }}</textarea>
+<textarea id="d-content" name="content" rows="24" class="code-edit">
+{{ content }}</textarea>
 <label for="d-file">Load from a file</label>
 <input id="d-file" type="file" data-file-into="#d-content">
 <label for="d-note">Note (why)</label>

@@ -315,3 +315,17 @@ async fn json_put_without_csrf_is_forbidden() {
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
     let _ = SaveNote::default();
 }
+
+#[tokio::test]
+async fn editors_keep_leading_newline() {
+    let a = app().await;
+    let au = login(&a).await;
+    notes::save_clipboard(&a.store, &a.cfg.notes, &me(), "\nclip".into(), false)
+        .await
+        .unwrap();
+    let html = body(get_as(&a, "/clipboard", &au).await).await;
+    assert!(html.contains(">\n\nclip</textarea>"), "{html}");
+    let n = new_note(&a, &au, "N", "\nnote").await;
+    let html = body(get_as(&a, &format!("/notes?id={}", n["id"]), &au).await).await;
+    assert!(html.contains(">\n\nnote</textarea>"), "{html}");
+}

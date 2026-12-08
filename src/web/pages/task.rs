@@ -15,7 +15,7 @@ use crate::core::types::{Status, TaskKey};
 use crate::web::AppState;
 use crate::web::error::{UiError, message_of, status_of};
 use crate::web::markdown;
-use crate::web::pages::{Chrome, STATUSES, activity, page, status_label};
+use crate::web::pages::{Chrome, STATUSES, activity, from_textarea, page, status_label};
 use crate::web::session::{Hx, Session};
 
 const COMMENTS: u32 = 100;
@@ -275,8 +275,8 @@ fn patch_from(f: &HashMap<String, String>, current: &Task) -> Result<TaskPatch, 
     Ok(TaskPatch {
         expected_revision: Some(revision),
         title: Some(text("title")),
-        // The body is stored as typed; only the single-line fields are trimmed.
-        body: Some(f.get("body").cloned().unwrap_or_default()),
+        // The body is stored as typed apart from line endings; only the single-line fields are trimmed.
+        body: Some(from_textarea(f.get("body").map_or("", String::as_str))),
         status: Some(Status::parse(&text("status"))?),
         priority: Some(priority),
         parent: Some(optional("parent").map(|p| TaskKey::parse(&p)).transpose()?),
@@ -315,7 +315,7 @@ pub async fn comment(
 ) -> Response {
     let run = async {
         let k = TaskKey::parse(&key)?;
-        add_comment(&st.store, &s.ctx(), &k, f.body).await
+        add_comment(&st.store, &s.ctx(), &k, from_textarea(&f.body)).await
     };
     match run.await {
         Ok(_) => Redirect::to(&format!("/t/{key}#comments")).into_response(),

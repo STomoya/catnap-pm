@@ -1,5 +1,10 @@
 pub mod activity;
 pub mod board;
+
+/// Browsers submit textarea line breaks as CRLF; stored text keeps the LF that agents write.
+pub fn from_textarea(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
 pub mod clipboard;
 pub mod docs;
 pub mod list;

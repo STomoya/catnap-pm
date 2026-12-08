@@ -244,6 +244,19 @@
     } catch (_) { /* offline: keep what is on screen */ }
   });
 
+  // A second submit of a plain form (double click) would post twice: a duplicate comment or task, or a
+  // conflict with the person's own save. htmx and JSON forms are excluded; they don't navigate away.
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (form.matches('[hx-post],[hx-put],[hx-patch],[hx-get],[data-note-form],[data-clip-form]')) return;
+    if (form.dataset.sent) { e.preventDefault(); return; }
+    form.dataset.sent = '1';
+  });
+  // Back/forward restores the page from cache with the flag set; clear it so the form works again.
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) $$('form[data-sent]').forEach((f) => { delete f.dataset.sent; });
+  });
+
   function help() {
     const keys = $$('.keys span').map((s) => s.textContent.trim()).filter(Boolean);
     flash(`Keys: ${keys.join(' · ')}`, 'ok');

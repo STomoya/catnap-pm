@@ -455,3 +455,44 @@ async fn archive_cascades() {
     .await;
     assert_eq!(res.status(), StatusCode::CONFLICT);
 }
+
+#[tokio::test]
+async fn browser_crlf_body_is_noop() {
+    let a = app().await;
+    let au = login(&a).await;
+    project(&a.store, "CAT").await;
+    let k = task(&a, "t", |n| n.body = Some("a\nb".into())).await;
+    let t = current(&a, &k).await;
+    save(&a, &au, &k, edit_fields(&t, "1", &[("body", "a\r\nb")])).await;
+    let t = current(&a, &k).await;
+    assert_eq!((t.body.as_str(), t.revision), ("a\nb", 1));
+}
+
+#[tokio::test]
+async fn browser_crlf_comment_stored_as_lf() {
+    let a = app().await;
+    let au = login(&a).await;
+    project(&a.store, "CAT").await;
+    let k = task(&a, "t", |_| {}).await;
+    post_form(
+        &a,
+        &format!("/ui/tasks/{k}/comments"),
+        &[("body", "x\r\ny")],
+        &au,
+    )
+    .await;
+    let stored: String = common::raw(&common::db_path(&a.dir))
+        .query_row("SELECT body FROM comments", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored, "x\ny");
+}
+
+#[tokio::test]
+async fn task_editor_keeps_leading_newline() {
+    let a = app().await;
+    let au = login(&a).await;
+    project(&a.store, "CAT").await;
+    let k = task(&a, "t", |n| n.body = Some("\nfirst".into())).await;
+    let html = body(get_as(&a, &format!("/t/{k}"), &au).await).await;
+    assert!(html.contains(">\n\nfirst</textarea>"), "{html}");
+}

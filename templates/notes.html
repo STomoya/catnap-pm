@@ -32,7 +32,8 @@
 <label for="n-tags">Tags (comma separated)</label><input id="n-tags" name="tags" type="text" value="{{ v.note.info.tags.join(", ") }}">
 <label class="ck"><input type="checkbox" name="pinned" value="1"{% if v.note.info.pinned %} checked{% endif %}>pinned</label>
 <label for="n-body">Body (markdown)</label>
-<div class="split"><textarea id="n-body" name="body" rows="18" hx-post="/ui/notes/preview" hx-trigger="input changed delay:500ms" hx-target="#preview">{{ v.note.body }}</textarea><div id="preview" class="md" aria-live="polite">{{ v.html|safe }}</div></div>
+<div class="split"><textarea id="n-body" name="body" rows="18" hx-post="/ui/notes/preview" hx-trigger="input changed delay:500ms" hx-target="#preview">
+{{ v.note.body }}</textarea><div id="preview" class="md" aria-live="polite">{{ v.html|safe }}</div></div>
 <div class="row"><button class="btn pr" type="submit" title="Save (Ctrl+S)">Save</button></div>
 </form>
 <form method="post" action="/ui/notes/{{ v.note.info.id }}/archive"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><button class="btn dg" type="submit">Move to Trash</button></form>

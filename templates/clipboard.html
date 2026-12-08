@@ -7,7 +7,8 @@
 <form class="pn wide stack" id="clip-form" data-clip-form data-save>
 <span class="pt acc">Clipboard · rev <span data-clip-rev>{{ clip.info.revision }}</span></span>
 <label class="sr" for="clip-body">Clipboard text</label>
-<textarea id="clip-body" name="body" rows="20" data-rev="{{ clip.info.revision }}" autofocus>{{ clip.body }}</textarea>
+<textarea id="clip-body" name="body" rows="20" data-rev="{{ clip.info.revision }}" autofocus>
+{{ clip.body }}</textarea>
 <div class="row">
 <button class="btn pr" type="submit" title="Save (Ctrl+S)">Save</button>
 <button class="btn" type="button" data-copy data-copy-target="#clip-body">Copy all</button>

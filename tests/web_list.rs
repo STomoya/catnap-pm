@@ -366,3 +366,24 @@ async fn save_filter_from_list_and_apply() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn filter_with_slash_can_be_deleted() {
+    let a = app().await;
+    let au = login(&a).await;
+    project(&a.store, "CAT").await;
+    let f = catnap::core::task_list::TaskFilter::default();
+    catnap::core::filters::save_filter(&a.store, &me(), "p0/p1", &f)
+        .await
+        .unwrap();
+    let html = body(get_as(&a, "/p/CAT/list?saved=p0%2Fp1", &au).await).await;
+    assert!(html.contains("/ui/filters/p0%2Fp1/delete"), "{html}");
+    let res = post_form(&a, "/ui/filters/p0%2Fp1/delete", &[("project", "CAT")], &au).await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert!(
+        catnap::core::filters::list_filters(&a.store, 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

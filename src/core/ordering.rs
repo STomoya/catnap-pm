@@ -1,7 +1,7 @@
 //! Fractional ordering for board columns (spec 13).
 
 /// Smallest gap between neighbours before the column is renumbered.
-const MIN_GAP: f64 = 1e-9;
+const MIN_GAP: f64 = 1e-6;
 
 /// The `sort_order` for a card dropped between `prev` (above) and `next` (below).
 pub fn midpoint(prev: Option<f64>, next: Option<f64>) -> f64 {
@@ -21,6 +21,12 @@ pub fn needs_renumber(prev: Option<f64>, next: Option<f64>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renumbers_below_spec_gap() {
+        assert!(needs_renumber(Some(1.0), Some(1.0 + 5e-7)));
+        assert!(!needs_renumber(Some(1.0), Some(1.0 + 2e-6)));
+    }
 
     #[test]
     fn midpoint_between() {

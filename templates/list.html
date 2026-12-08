@@ -30,7 +30,7 @@
 <button class="btn" type="submit">Save</button>
 </form>
 {% if let Some(n) = f.saved %}{% if !n.is_empty() %}
-<form class="row" method="post" action="/ui/filters/{{ n|urlencode }}/delete">
+<form class="row" method="post" action="/ui/filters/{{ n|urlencode_strict }}/delete">
 <input type="hidden" name="csrf" value="{{ chrome.csrf }}">
 <input type="hidden" name="project" value="{{ project }}">
 <button class="btn dg" type="submit">Delete "{{ n }}"</button>

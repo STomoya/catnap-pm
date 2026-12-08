@@ -14,7 +14,7 @@ use crate::core::types::ProjectKey;
 use crate::web::AppState;
 use crate::web::error::{UiError, message_of, status_of};
 use crate::web::markdown;
-use crate::web::pages::{Chrome, non_empty, page};
+use crate::web::pages::{Chrome, from_textarea, non_empty, page};
 use crate::web::session::{Hx, Session, pct};
 
 pub struct Usage {
@@ -208,7 +208,7 @@ pub async fn save(
         let w = WriteDoc {
             project,
             path: f.path.clone(),
-            content: f.content.clone(),
+            content: from_textarea(&f.content),
             expected_revision: revision_of(&f.revision)?,
             note: non_empty(&f.note),
         };
