@@ -243,7 +243,7 @@ fn patch_from(f: &HashMap<String, String>, current: &Task) -> Result<TaskPatch, 
         .filter(|l| !l.is_empty())
         .collect();
     // Labels are global and unique ignoring case, so a case-only change keeps the existing label.
-    let has = |list: &[String], l: &str| list.iter().any(|x| x.eq_ignore_ascii_case(l));
+    let has = |list: &[String], l: &str| list.iter().any(|x| x.to_lowercase() == l.to_lowercase());
     let labels_add = wanted
         .iter()
         .filter(|l| !has(&current.labels, l))
