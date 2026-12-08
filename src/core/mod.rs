@@ -5,6 +5,7 @@ pub mod deps;
 pub mod documents;
 pub mod error;
 pub mod events;
+pub mod filters;
 pub(crate) mod graph;
 pub mod idempotency;
 pub mod ordering;

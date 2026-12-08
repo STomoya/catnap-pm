@@ -7,6 +7,7 @@ use jiff::civil::Date;
 use serde::Deserialize;
 
 use crate::core::Error;
+use crate::core::filters::{delete_filter, list_filters, save_filter};
 use crate::core::projects::get_project;
 use crate::core::schedule::user_today;
 use crate::core::task_list::{Sort, TaskFilter, TaskListItem, TaskQuery, list_tasks};
@@ -100,6 +101,30 @@ impl FilterForm {
         })
     }
 
+    /// The fields that are set, for re-posting the current filter (saving it) without the cursor.
+    pub fn pairs(&self) -> Vec<(&'static str, String)> {
+        let fields = [
+            ("s_backlog", &self.s_backlog),
+            ("s_todo", &self.s_todo),
+            ("s_doing", &self.s_doing),
+            ("s_blocked", &self.s_blocked),
+            ("s_done", &self.s_done),
+            ("s_cancelled", &self.s_cancelled),
+            ("label", &self.label),
+            ("pmax", &self.pmax),
+            ("q", &self.q),
+            ("due_before", &self.due_before),
+            ("due_after", &self.due_after),
+            ("ready", &self.ready),
+            ("blocked", &self.blocked),
+            ("archived", &self.archived),
+        ];
+        fields
+            .into_iter()
+            .filter_map(|(k, v)| non_empty(v).map(|v| (k, v)))
+            .collect()
+    }
+
     pub fn checked(&self, s: &Status) -> bool {
         self.statuses().contains(s)
     }
@@ -190,6 +215,7 @@ struct ListPage {
     rows: Vec<Row>,
     more: Option<String>,
     statuses: [Status; 6],
+    saved: Vec<String>,
 }
 
 impl ListPage {
@@ -256,6 +282,11 @@ pub async fn list(
                 .map(|t| Row::new(t, today))
                 .collect(),
             more,
+            saved: list_filters(&st.store, s.user_id)
+                .await?
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect(),
             f,
             statuses: STATUSES,
         })
@@ -360,6 +391,58 @@ pub async fn create(
     };
     match run.await {
         Ok(t) => Redirect::to(&format!("/t/{}", t.key)).into_response(),
+        Err(e) => UiError::new(e, hx).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SaveFilterForm {
+    name: String,
+    project: String,
+    #[serde(flatten)]
+    f: FilterForm,
+}
+
+/// Saves the list's current filter fields under a name; the project and any applied saved filter are left out so it works in every project.
+pub async fn save_filter_route(
+    State(st): State<AppState>,
+    s: Session,
+    Hx(hx): Hx,
+    Form(form): Form<SaveFilterForm>,
+) -> Response {
+    let run = async {
+        let project = ProjectKey::parse(&form.project)?;
+        let mut filter = form.f.to_filter(&project)?;
+        filter.project = None;
+        filter.saved_filter = None;
+        save_filter(&st.store, &s.ctx(), &form.name, &filter).await?;
+        Ok::<_, Error>(format!("/p/{project}/list?saved={}", pct(form.name.trim())))
+    };
+    match run.await {
+        Ok(to) => Redirect::to(&to).into_response(),
+        Err(e) => UiError::new(e, hx).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DeleteFilterForm {
+    project: String,
+}
+
+pub async fn delete_filter_route(
+    State(st): State<AppState>,
+    s: Session,
+    Hx(hx): Hx,
+    Path(name): Path<String>,
+    Form(form): Form<DeleteFilterForm>,
+) -> Response {
+    let run = async {
+        let project = ProjectKey::parse(&form.project)?;
+        delete_filter(&st.store, &s.ctx(), &name).await?;
+        Ok::<_, Error>(format!("/p/{project}/list"))
+    };
+    match run.await {
+        Ok(to) => Redirect::to(&to).into_response(),
         Err(e) => UiError::new(e, hx).into_response(),
     }
 }

@@ -17,25 +17,44 @@ use crate::core::{Ctx, Error};
 const MAX_LIMIT: u32 = 200;
 
 /// The shared task filter (schema in `mcp-tools.json`, `list_tasks.filter`). All fields are ANDed.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskFilter {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_filter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<Vec<Status>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub priority_max: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub labels: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "deserialize_some")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_some",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub parent: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub due_before: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub due_after: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub start_before: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub start_after: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub overdue: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ready: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by_deps: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub has_github_link: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub include_archived: Option<bool>,
 }
 

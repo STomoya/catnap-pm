@@ -322,3 +322,47 @@ async fn search_finds_task_and_document() {
     let res = get_as(&a, "/search", &au).await;
     assert_eq!(res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn save_filter_from_list_and_apply() {
+    let a = app().await;
+    let au = login(&a).await;
+    project(&a.store, "CAT").await;
+    task(&a, "alpha", |n| n.labels = vec!["mcp".into()]).await;
+    task(&a, "beta", |_| {}).await;
+    let res = post_form(
+        &a,
+        "/ui/filters",
+        &[
+            ("name", "mcp only"),
+            ("project", "CAT"),
+            ("label", "mcp"),
+            ("s_todo", "1"),
+        ],
+        &au,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    let loc = header(&res, "location").to_string();
+    assert!(loc.starts_with("/p/CAT/list?saved="), "{loc}");
+    let html = body(get_as(&a, &loc, &au).await).await;
+    assert!(html.contains("alpha") && !html.contains("beta"));
+    assert!(
+        html.contains(r#"value="mcp only""#),
+        "the saved filter is offered: {html}"
+    );
+    let res = post_form(
+        &a,
+        "/ui/filters/mcp%20only/delete",
+        &[("project", "CAT")],
+        &au,
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert!(
+        catnap::core::filters::list_filters(&a.store, 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

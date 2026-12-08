@@ -6,6 +6,7 @@ pub(crate) mod deps;
 pub(crate) mod documents;
 mod events;
 pub(crate) mod filter;
+pub(crate) mod filters;
 pub(crate) mod fts;
 pub(crate) mod idempotency;
 pub(crate) mod labels;

@@ -55,6 +55,8 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
         .route("/t/{key}", get(task::detail))
         .route("/p/{key}/board", get(board::board_page))
         .route("/ui/tasks/{key}/move", post(board::move_card))
+        .route("/ui/filters", post(list::save_filter_route))
+        .route("/ui/filters/{name}/delete", post(list::delete_filter_route))
         .route("/ui/tasks/{key}/edit", post(task::save))
         .route("/ui/tasks/{key}/comments", post(task::comment))
         .route("/ui/tasks/{key}/archive", post(task::archive))

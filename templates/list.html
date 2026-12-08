@@ -15,6 +15,28 @@
 <button class="btn" type="submit" title="Apply filter (f)">Filter</button>
 <a class="btn" href="/p/{{ project }}/list">Reset</a>
 </form>
+<div class="bar">
+<form class="row" method="get" action="/p/{{ project }}/list" data-autosubmit>
+<label for="fsaved" class="m">saved</label>
+<select id="fsaved" name="saved"><option value="">none</option>{% for n in saved %}<option value="{{ n }}"{% if f.val(f.saved) == n.as_str() %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+<noscript><button class="btn" type="submit">Apply</button></noscript>
+</form>
+<form class="row" method="post" action="/ui/filters">
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<input type="hidden" name="project" value="{{ project }}">
+{% for (k, v) in f.pairs() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<label class="sr" for="fname">Name for this filter</label>
+<input id="fname" type="text" name="name" maxlength="60" placeholder="save filter as" required>
+<button class="btn" type="submit">Save</button>
+</form>
+{% if let Some(n) = f.saved %}{% if !n.is_empty() %}
+<form class="row" method="post" action="/ui/filters/{{ n|urlencode }}/delete">
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<input type="hidden" name="project" value="{{ project }}">
+<button class="btn dg" type="submit">Delete "{{ n }}"</button>
+</form>
+{% endif %}{% endif %}
+</div>
 {% endblock %}
 {% block main %}
 <main class="page">
