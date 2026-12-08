@@ -2,6 +2,7 @@ pub mod assets;
 pub mod error;
 pub mod headers;
 pub mod host;
+pub mod markdown;
 pub mod pages;
 pub mod session;
 
