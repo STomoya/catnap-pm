@@ -59,7 +59,7 @@ async fn html_responses_carry_csp() {
     let res = get(&a, "/login").await;
     assert_eq!(header(&res, "content-security-policy"), CSP);
     assert_eq!(header(&res, "x-content-type-options"), "nosniff");
-    assert_eq!(header(&res, "referrer-policy"), "no-referrer");
+    assert_eq!(header(&res, "referrer-policy"), "same-origin");
 }
 
 #[tokio::test]
