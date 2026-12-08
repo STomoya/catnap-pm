@@ -402,3 +402,33 @@ async fn undo_create_refused_while_subtasks_live() {
     assert!(get(&s, &p).await.archived_at.is_none());
     assert!(get(&s, &c).await.archived_at.is_none());
 }
+
+#[tokio::test]
+async fn undo_unarchive_refused_while_later_subtasks_live() {
+    let (d, s) = setup().await;
+    let p = mk(&s, |_| {}).await;
+    patch(
+        &s,
+        &p,
+        TaskPatch {
+            archived: Some(true),
+            ..TaskPatch::default()
+        },
+    )
+    .await;
+    patch(
+        &s,
+        &p,
+        TaskPatch {
+            archived: Some(false),
+            ..TaskPatch::default()
+        },
+    )
+    .await;
+    let unarchived = last_event(&d);
+    let c = mk(&s, |n| n.parent = Some(k(&p))).await;
+    let e = undo(&s, &me(), unarchived).await.unwrap_err();
+    assert!(matches!(e, Error::Validation(_)), "{e:?}");
+    assert!(get(&s, &p).await.archived_at.is_none());
+    assert!(get(&s, &c).await.archived_at.is_none());
+}
