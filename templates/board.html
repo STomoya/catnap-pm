@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ project }} board{% endblock %}
+{% block toolbar %}
+<div class="bar"><span class="acc">{{ project }}</span><span class="m">{{ project_name }}</span><a class="btn" href="/p/{{ project }}/list#new-task" title="New task (n)">New task</a></div>
+{% endblock %}
+{% block main %}
+<main class="page board-page">
+{{ board|safe }}
+</main>
+{% endblock %}
+{% block keys %}<span><span class="k">H</span><span class="k">L</span> move card</span><span><span class="k">⏎</span> open</span>{% endblock %}

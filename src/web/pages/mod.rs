@@ -1,3 +1,4 @@
+pub mod board;
 pub mod list;
 pub mod login;
 pub mod projects;

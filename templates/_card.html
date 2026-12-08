@@ -1,0 +1,5 @@
+<article class="card" draggable="true" tabindex="0" data-task="{{ t.key }}" data-rev="{{ t.revision }}">
+<div class="row"><a class="key" href="/t/{{ t.key }}">{{ t.key }}</a><span class="chip{% if t.priority == 0 %} p0{% endif %}">P{{ t.priority }}</span>{% if let Some(p) = t.progress %}<span class="m">{{ p }}</span>{% endif %}</div>
+<div class="wrap">{{ t.title }}</div>
+{% if !t.due.is_empty() || !t.labels.is_empty() %}<div class="row m">{% if !t.due.is_empty() %}<span{% if t.overdue %} class="bad"{% endif %}>{% if t.overdue %}! {% endif %}{{ t.due }}</span>{% endif %}{% if !t.labels.is_empty() %}<span>{{ t.labels }}</span>{% endif %}</div>{% endif %}
+</article>

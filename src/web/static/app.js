@@ -93,6 +93,70 @@
   const handlers = [];
   window.catnapKeys = (fn) => handlers.push(fn);
 
+  // Board: HTML5 drag and drop, and H/L to move the focused card one column.
+  function moveCard(card, drop, beforeEl) {
+    let prev = beforeEl ? beforeEl.previousElementSibling : drop.lastElementChild;
+    if (prev === card) prev = card.previousElementSibling;
+    const after = prev && prev !== card && prev.classList.contains('card') ? prev.dataset.task : '';
+    const before = beforeEl && beforeEl !== card ? beforeEl.dataset.task : '';
+    htmx.ajax('POST', `/ui/tasks/${encodeURIComponent(card.dataset.task)}/move`, {
+      target: '#board',
+      swap: 'outerHTML',
+      values: { revision: card.dataset.rev, status: drop.dataset.status, after, before },
+    }).then(() => {
+      const again = document.querySelector(`.card[data-task="${CSS.escape(card.dataset.task)}"]`);
+      if (again) again.focus();
+    });
+  }
+
+  function cardAfter(drop, y) {
+    return $$('.card:not(.dragging)', drop).find((c) => {
+      const r = c.getBoundingClientRect();
+      return y < r.top + r.height / 2;
+    }) || null;
+  }
+
+  document.addEventListener('dragstart', (e) => {
+    const card = e.target.closest && e.target.closest('.card');
+    if (!card) return;
+    card.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', card.dataset.task);
+  });
+  document.addEventListener('dragend', (e) => {
+    const card = e.target.closest && e.target.closest('.card');
+    if (card) card.classList.remove('dragging');
+    $$('.drop.over').forEach((d) => d.classList.remove('over'));
+  });
+  document.addEventListener('dragover', (e) => {
+    const drop = e.target.closest && e.target.closest('.drop');
+    if (!drop || !$('.card.dragging')) return;
+    e.preventDefault();
+    $$('.drop.over').forEach((d) => d !== drop && d.classList.remove('over'));
+    drop.classList.add('over');
+  });
+  document.addEventListener('drop', (e) => {
+    const drop = e.target.closest && e.target.closest('.drop');
+    const card = $('.card.dragging');
+    if (!drop || !card) return;
+    e.preventDefault();
+    drop.classList.remove('over');
+    moveCard(card, drop, cardAfter(drop, e.clientY));
+  });
+
+  window.catnapKeys((e) => {
+    const card = document.activeElement && document.activeElement.closest && document.activeElement.closest('.card');
+    if (!card) return false;
+    if (e.key === 'Enter') { const a = card.querySelector('a.key'); if (a) a.click(); return true; }
+    if (e.key !== 'H' && e.key !== 'L') return false;
+    const drops = $$('#board .drop');
+    const i = drops.indexOf(card.closest('.drop'));
+    const target = drops[i + (e.key === 'L' ? 1 : -1)];
+    if (!target) return true;
+    moveCard(card, target, target.querySelector('.card'));
+    return true;
+  });
+
   function help() {
     const keys = $$('.keys span').map((s) => s.textContent.trim()).filter(Boolean);
     flash(`Keys: ${keys.join(' · ')}`, 'ok');

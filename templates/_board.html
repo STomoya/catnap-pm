@@ -1,0 +1,17 @@
+<div id="board" class="board" data-project="{{ project }}">
+{% for c in columns %}
+<section class="pn col" aria-label="{{ c.label }}">
+<span class="pt st-{{ c.status }}">{{ c.label }} · {{ c.cards.len() }}{% if c.more %}+{% endif %}</span>
+<div class="drop" data-status="{{ c.status }}">
+{% for t in c.cards %}{% include "_card.html" %}{% endfor %}
+</div>
+{% if c.more %}<a class="m" href="/p/{{ project }}/list?s_{{ c.status }}=1&amp;sort=manual">more in list</a>{% endif %}
+</section>
+{% endfor %}
+<details class="pn backlog"{% if !backlog.cards.is_empty() %} open{% endif %}>
+<summary class="pt">{{ backlog.label }} · {{ backlog.cards.len() }}{% if backlog.more %}+{% endif %}</summary>
+<div class="drop" data-status="{{ backlog.status }}">
+{% for t in backlog.cards %}{% include "_card.html" %}{% endfor %}
+</div>
+</details>
+</div>

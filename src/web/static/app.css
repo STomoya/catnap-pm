@@ -99,7 +99,10 @@ table.tb { border-collapse: collapse; width: 100%; }
 /* Board */
 .board { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px 10px; width: 100%; align-items: start; }
 .col { min-height: 80px; }
-.col.drop { border-color: var(--accent); }
+.drop { display: flex; flex-direction: column; gap: 6px; min-height: 40px; }
+.drop.over { outline: 1px dashed var(--accent); }
+.backlog { grid-column: 1 / -1; }
+.card.cur { border-color: var(--accent); }
 .card { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 4px 8px; border: 1px solid var(--line); color: var(--ink); text-decoration: none; cursor: grab; background: var(--bg); }
 .card .meta { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); }
 .card.dragging { opacity: .5; }

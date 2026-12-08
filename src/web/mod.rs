@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::core::Error;
 use crate::core::store::Store;
 use crate::mcp;
-use crate::web::pages::{list, login, projects, search, task};
+use crate::web::pages::{board, list, login, projects, search, task};
 
 /// Shared state for the browser routes.
 #[derive(Clone)]
@@ -53,6 +53,8 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
         .route("/ui/tasks", post(list::create))
         .route("/ui/tasks/{key}", axum::routing::patch(list::inline_edit))
         .route("/t/{key}", get(task::detail))
+        .route("/p/{key}/board", get(board::board_page))
+        .route("/ui/tasks/{key}/move", post(board::move_card))
         .route("/ui/tasks/{key}/edit", post(task::save))
         .route("/ui/tasks/{key}/comments", post(task::comment))
         .route("/ui/tasks/{key}/archive", post(task::archive))
