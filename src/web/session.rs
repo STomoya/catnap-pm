@@ -182,8 +182,13 @@ pub fn pct(s: &str) -> String {
 }
 
 /// A local path to redirect to, or `/` for anything that could leave the site.
+/// Browsers drop tabs and newlines inside URLs, so `/\t/evil.example` would become `//evil.example`:
+/// control characters, spaces and backslashes are rejected outright.
 pub fn safe_path(p: &str) -> &str {
-    if p.starts_with('/') && !p.starts_with("//") && !p.contains('\\') {
+    let clean = !p
+        .bytes()
+        .any(|b| b.is_ascii_control() || b == b' ' || b == b'\\');
+    if clean && p.starts_with('/') && !p.starts_with("//") {
         p
     } else {
         "/"

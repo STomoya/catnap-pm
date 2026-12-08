@@ -67,6 +67,10 @@ async fn login_redirects_to_safe_next_only() {
         ("/p/CAT/list?x=1", "/p/CAT/list?x=1"),
         ("//evil.example", "/"),
         ("https://evil.example", "/"),
+        ("/\t/evil.example", "/"),
+        ("/\n/evil.example", "/"),
+        ("/ /evil.example", "/"),
+        ("/\\evil.example", "/"),
     ] {
         let res = send(
             &a,
