@@ -1,0 +1,71 @@
+mod common;
+
+use axum::http::StatusCode;
+use common::web::{app, body, get, header};
+
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+#[tokio::test]
+async fn favicon_is_public_svg_with_cache() {
+    let a = app().await;
+    let res = get(&a, "/favicon.svg").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(header(&res, "content-type"), "image/svg+xml");
+    assert_eq!(header(&res, "cache-control"), "public, max-age=86400");
+    let expected = std::fs::read_to_string("branding/favicon.svg").unwrap();
+    assert_eq!(body(res).await, expected);
+}
+
+#[tokio::test]
+async fn logo_is_public() {
+    let a = app().await;
+    let res = get(&a, "/logo.svg").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(header(&res, "content-type"), "image/svg+xml");
+}
+
+#[tokio::test]
+async fn static_css_is_public() {
+    let a = app().await;
+    let res = get(&a, "/static/app.css").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(header(&res, "content-type").starts_with("text/css"));
+}
+
+#[tokio::test]
+async fn unknown_static_is_404() {
+    let a = app().await;
+    assert_eq!(
+        get(&a, "/static/nope.js").await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn static_path_traversal_is_404() {
+    let a = app().await;
+    for p in [
+        "/static/../Cargo.toml",
+        "/static/%2e%2e/Cargo.toml",
+        "/static/..%2fCargo.toml",
+    ] {
+        assert_eq!(get(&a, p).await.status(), StatusCode::NOT_FOUND, "{p}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "enabled in Task 3"]
+async fn html_responses_carry_csp() {
+    let a = app().await;
+    let res = get(&a, "/login").await;
+    assert_eq!(header(&res, "content-security-policy"), CSP);
+    assert_eq!(header(&res, "x-content-type-options"), "nosniff");
+    assert_eq!(header(&res, "referrer-policy"), "no-referrer");
+}
+
+#[tokio::test]
+async fn non_html_has_no_csp() {
+    let a = app().await;
+    let res = get(&a, "/healthz").await;
+    assert_eq!(header(&res, "content-security-policy"), "");
+}

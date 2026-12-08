@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod mcp;
+pub mod web;
 
 use std::path::{Path, PathBuf};
 
