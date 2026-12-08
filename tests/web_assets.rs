@@ -68,3 +68,26 @@ async fn non_html_has_no_csp() {
     let res = get(&a, "/healthz").await;
     assert_eq!(header(&res, "content-security-policy"), "");
 }
+
+#[tokio::test]
+async fn vendored_htmx_and_fonts_are_served() {
+    let a = app().await;
+    for (path, ty) in [
+        (
+            "/static/vendor/htmx/htmx.min.js",
+            "text/javascript; charset=utf-8",
+        ),
+        (
+            "/static/vendor/jetbrains-mono/JetBrainsMono-Regular.woff2",
+            "font/woff2",
+        ),
+        (
+            "/static/vendor/jetbrains-mono/JetBrainsMono-Bold.woff2",
+            "font/woff2",
+        ),
+    ] {
+        let res = get(&a, path).await;
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+        assert_eq!(header(&res, "content-type"), ty, "{path}");
+    }
+}
