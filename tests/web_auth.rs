@@ -19,6 +19,11 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/search?q=x"),
     ("PATCH", "/ui/tasks/CAT-1"),
     ("POST", "/ui/tasks"),
+    ("GET", "/t/CAT-1"),
+    ("POST", "/ui/tasks/CAT-1/edit"),
+    ("POST", "/ui/tasks/CAT-1/comments"),
+    ("POST", "/ui/tasks/CAT-1/archive"),
+    ("POST", "/ui/tasks/CAT-1/unarchive"),
 ];
 
 async fn post_login(a: &Web, password: &str) -> axum::http::Response<Body> {
