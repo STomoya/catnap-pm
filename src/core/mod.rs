@@ -1,11 +1,16 @@
 pub mod auth;
 pub mod calendar;
+pub(crate) mod critical_path;
+pub mod deps;
 pub mod documents;
 pub mod error;
 pub mod events;
+pub(crate) mod graph;
 pub mod idempotency;
 pub mod projects;
+pub mod schedule;
 pub mod search;
+pub(crate) mod shift;
 pub mod store;
 pub mod task_list;
 pub mod tasks;

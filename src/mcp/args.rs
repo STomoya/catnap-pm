@@ -3,10 +3,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::core::Error;
+use crate::core::deps::{DepSpec, DepType};
 use crate::core::projects::ProjectStatus;
 use crate::core::search::Kind;
 use crate::core::tasks::{Sort, TaskFilter};
-use crate::core::types::{Status, deserialize_some};
+use crate::core::types::{Status, TaskKey, deserialize_some};
 
 /// Maps tool arguments onto a typed struct. Errors name the offending argument.
 pub fn parse_args<T: DeserializeOwned>(args: Value) -> Result<T, Error> {
@@ -42,15 +43,41 @@ fn culprit<T: DeserializeOwned>(args: &Value) -> Option<String> {
         .cloned()
 }
 
-/// Dependency arguments are part of the schema but only take effect in a later milestone.
-pub fn reject_dependencies(field: &str, v: &Option<Value>) -> Result<(), Error> {
-    match v {
-        None | Some(Value::Null) => Ok(()),
-        Some(Value::Array(a)) if a.is_empty() => Ok(()),
-        Some(_) => Err(Error::Validation(format!(
-            "{field}: task dependencies arrive in a later version of this server"
-        ))),
+/// One `depends_on` entry; type and lag default per `mcp-tools.json`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DepArg {
+    pub task: String,
+    #[serde(rename = "type", default)]
+    pub dep_type: DepType,
+    #[serde(default)]
+    pub lag_days: i64,
+}
+
+impl DepArg {
+    pub fn into_spec(self) -> Result<DepSpec, Error> {
+        Ok(DepSpec {
+            task: TaskKey::parse(&self.task)?,
+            dep_type: self.dep_type,
+            lag_days: self.lag_days,
+        })
     }
+}
+
+pub fn dep_specs(args: Vec<DepArg>) -> Result<Vec<DepSpec>, Error> {
+    args.into_iter().map(DepArg::into_spec).collect()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetScheduleArgs {
+    pub project: Option<String>,
+    #[serde(default = "default_horizon")]
+    pub horizon_days: u32,
+}
+
+fn default_horizon() -> u32 {
+    14
 }
 
 #[derive(Deserialize)]
@@ -102,7 +129,8 @@ pub struct CreateTaskArgs {
     pub is_milestone: Option<bool>,
     #[serde(default)]
     pub labels: Vec<String>,
-    pub depends_on: Option<Value>,
+    #[serde(default)]
+    pub depends_on: Vec<DepArg>,
     pub idempotency_key: Option<String>,
 }
 
@@ -130,8 +158,10 @@ pub struct UpdateTaskArgs {
     pub labels_add: Vec<String>,
     #[serde(default)]
     pub labels_remove: Vec<String>,
-    pub depends_on_add: Option<Value>,
-    pub depends_on_remove: Option<Value>,
+    #[serde(default)]
+    pub depends_on_add: Vec<DepArg>,
+    #[serde(default)]
+    pub depends_on_remove: Vec<String>,
     pub shift_dependents: Option<bool>,
     pub note: Option<String>,
 }

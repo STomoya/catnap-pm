@@ -3,8 +3,10 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::core::deps::{self, DepSpec};
 use crate::core::events::Diff;
 use crate::core::idempotency::{self, Idem, Replayable};
+use crate::core::shift;
 use crate::core::store::tasks::{InsertTask, TaskRow};
 use crate::core::store::{self, Store, Tx};
 use crate::core::types::{ProjectKey, Status, TaskKey, now_utc, parse_date};
@@ -73,6 +75,7 @@ pub struct Comment {
 pub struct TaskDetail {
     pub task: Task,
     pub subtasks: Vec<TaskBrief>,
+    pub dependencies: deps::Dependencies,
     pub comments: Vec<Comment>,
 }
 
@@ -89,6 +92,7 @@ pub struct NewTask {
     pub estimate_minutes: Option<i64>,
     pub is_milestone: Option<bool>,
     pub labels: Vec<String>,
+    pub depends_on: Vec<DepSpec>,
 }
 
 impl NewTask {
@@ -105,6 +109,7 @@ impl NewTask {
             estimate_minutes: None,
             is_milestone: None,
             labels: Vec::new(),
+            depends_on: Vec::new(),
         }
     }
 }
@@ -156,6 +161,7 @@ impl ValidNewTask {
             .transpose()?;
         check_date_order(start, due)?;
         let labels = normalize_labels(&input.labels)?;
+        deps::validate_specs(&input.depends_on, &[])?;
         if let Some(parent) = &input.parent
             && parent.project != input.project
         {
@@ -178,7 +184,14 @@ fn create_in_tx(tx: &mut Tx, v: &ValidNewTask) -> Result<Task, Error> {
     let id = insert_task(tx, &v.input, v.priority, v.start, v.due, &v.labels)?;
     let row = store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?;
     let task = load_task(tx.conn(), row)?;
-    tx.event("task", id, "create", Some(&create_diff(&task)), None)?;
+    let key = TaskKey::parse(&task.key)?;
+    let parent_id = store::tasks::get_by_id(tx.conn(), id)?
+        .ok_or_else(|| vanished(id))?
+        .parent_id;
+    let (added, _) = deps::apply(tx.conn(), &key, id, parent_id, &v.input.depends_on, &[])?;
+    let mut diff = create_diff(&task);
+    diff.added_removed("dependencies", added, Vec::new());
+    tx.event("task", id, "create", Some(&diff), None)?;
     Ok(task)
 }
 
@@ -280,6 +293,7 @@ pub async fn get_task(
                 .collect::<Result<_, _>>()?;
             let comments = store::comments::list(c, id, comments_limit, comments_before)?;
             Ok(TaskDetail {
+                dependencies: deps::dependencies(c, id)?,
                 task: load_task(c, row)?,
                 subtasks,
                 comments,
@@ -480,6 +494,10 @@ pub struct TaskPatch {
     pub archived: Option<bool>,
     pub labels_add: Vec<String>,
     pub labels_remove: Vec<String>,
+    pub depends_on_add: Vec<DepSpec>,
+    pub depends_on_remove: Vec<TaskKey>,
+    /// Push dependents later when this update moves the task's dates later (spec 5.3).
+    pub shift_dependents: bool,
     pub note: Option<String>,
 }
 
@@ -529,6 +547,7 @@ impl ValidPatch {
         raw.priority.map(validate_priority).transpose()?;
         validate_estimate(raw.estimate_minutes.flatten())?;
         validate_time_log(&raw)?;
+        deps::validate_specs(&raw.depends_on_add, &raw.depends_on_remove)?;
         let labels_add = normalize_labels(&raw.labels_add)?;
         let labels_remove = normalize_labels(&raw.labels_remove)?;
         if let Some(l) = labels_add.iter().find(|a| {
@@ -637,9 +656,21 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
     let old = Fields::of(&old_task, parent_id);
     let new = merge(tx.conn(), key, id, &old, &p)?;
     let (added, removed) = apply_labels(tx.conn(), id, &p)?;
+    let (deps_added, deps_removed) = deps::apply(
+        tx.conn(),
+        key,
+        id,
+        new.parent_id,
+        &p.raw.depends_on_add,
+        &p.raw.depends_on_remove,
+    )?;
+    if let Some(pid) = new.parent_id.filter(|pid| Some(*pid) != old.parent_id) {
+        deps::check_reparent(tx.conn(), key, id, pid)?;
+    }
     let mut diff = Diff::default();
     old.diff_into(&new, &mut diff);
     diff.added_removed("labels", added, removed);
+    diff.added_removed("dependencies", deps_added, deps_removed);
     if diff.is_empty() {
         return Ok(TaskWrite {
             task: old_task,
@@ -650,13 +681,19 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
     persist(tx.conn(), id, revision, &new)?;
     let action = event_action(&old, &new, &diff);
     tx.event("task", id, action, Some(&diff), p.raw.note.as_deref())?;
-    let changed = cascade_archive(
+    let mut changed = cascade_archive(
         tx,
         id,
         &old.archived_at,
         &new.archived_at,
         p.raw.note.as_deref(),
     )?;
+    if p.raw.shift_dependents && moved_later(&old, &new) {
+        for s in shift_dependents(tx, id, &new, p.raw.note.as_deref())? {
+            changed.retain(|c| c.key != s.key);
+            changed.push(s);
+        }
+    }
     let task = load_task(
         tx.conn(),
         store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?,
@@ -800,7 +837,7 @@ fn persist(conn: &Connection, id: i64, revision: i64, f: &Fields) -> Result<(), 
 fn event_action(old: &Fields, new: &Fields, diff: &Diff) -> &'static str {
     let mut unarchived_view = new.clone();
     unarchived_view.archived_at = old.archived_at.clone();
-    let only_archive = unarchived_view == *old && !diff.has("labels");
+    let only_archive = unarchived_view == *old && !diff.has("labels") && !diff.has("dependencies");
     match (only_archive, &old.archived_at, &new.archived_at) {
         (true, None, Some(_)) => "archive",
         (true, Some(_), None) => "unarchive",
@@ -836,6 +873,43 @@ fn cascade_archive(
         tx.event("task", did, action, Some(&diff), note)?;
         changed.push(brief(
             store::tasks::get_by_id(tx.conn(), did)?.ok_or_else(|| vanished(did))?,
+        )?);
+    }
+    Ok(changed)
+}
+
+/// A date that was set before and is later now (spec 5.3: only moves later shift).
+fn moved_later(old: &Fields, new: &Fields) -> bool {
+    let later = |a: Option<Date>, b: Option<Date>| matches!((a, b), (Some(a), Some(b)) if b > a);
+    later(old.start_date, new.start_date) || later(old.due_date, new.due_date)
+}
+
+/// Applies the shift plan in this transaction, one `shift` event per moved task.
+fn shift_dependents(
+    tx: &mut Tx,
+    root: i64,
+    new: &Fields,
+    note: Option<&str>,
+) -> Result<Vec<TaskBrief>, Error> {
+    let (tasks, edges) = shift::load(tx.conn(), root, (new.start_date, new.due_date))?;
+    let mut changed = Vec::new();
+    for s in shift::plan_shift(&tasks, &edges, root)? {
+        let row = store::tasks::get_by_id(tx.conn(), s.id)?.ok_or_else(|| vanished(s.id))?;
+        let (old_start, old_due) = (stored_date(row.start_date)?, stored_date(row.due_date)?);
+        let fmt = |d: Option<Date>| d.map(|d| d.to_string());
+        if !store::tasks::set_dates(tx.conn(), s.id, row.revision, fmt(s.start), fmt(s.due))? {
+            return Err(Error::Internal(format!(
+                "task {} changed inside its own transaction",
+                s.id
+            )));
+        }
+        let mut diff = Diff::default();
+        diff.field("start_date", &old_start, &s.start);
+        diff.field("due_date", &old_due, &s.due);
+        diff.field("revision", &row.revision, &(row.revision + 1));
+        tx.event("task", s.id, "shift", Some(&diff), note)?;
+        changed.push(brief(
+            store::tasks::get_by_id(tx.conn(), s.id)?.ok_or_else(|| vanished(s.id))?,
         )?);
     }
     Ok(changed)

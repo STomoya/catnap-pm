@@ -118,3 +118,21 @@ async fn healthcheck_with_custom_hosts() {
         .unwrap();
     assert!(result.is_ok(), "{result:?}");
 }
+
+#[tokio::test]
+async fn seed_has_edges_and_schedule_runs() {
+    let (d, s) = store();
+    seed::seed(&s, 1200).await.unwrap();
+    let edges: i64 = raw(&db_path(&d))
+        .query_row("SELECT count(*) FROM dependencies", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(edges, 1000);
+    let q = catnap::core::schedule::ScheduleQuery {
+        project: None,
+        horizon_days: 14,
+    };
+    let r = catnap::core::schedule::get_schedule(&s, &common::me(), q)
+        .await
+        .unwrap();
+    assert!(!r.critical_path.is_empty());
+}

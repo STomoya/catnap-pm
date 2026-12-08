@@ -2,6 +2,7 @@
 
 pub(crate) mod auth;
 pub(crate) mod comments;
+pub(crate) mod deps;
 pub(crate) mod documents;
 mod events;
 pub(crate) mod filter;
@@ -10,6 +11,7 @@ pub(crate) mod idempotency;
 pub(crate) mod labels;
 mod migrate;
 pub(crate) mod projects;
+pub(crate) mod schedule;
 pub(crate) mod search;
 pub(crate) mod tasks;
 

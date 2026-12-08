@@ -18,14 +18,15 @@ use crate::core::auth::Scope;
 use crate::core::documents::{self, DeleteDoc, WriteDoc};
 use crate::core::idempotency::{Idem, Replayable, request_hash};
 use crate::core::projects::{self, NewProject};
+use crate::core::schedule::{self, ScheduleQuery};
 use crate::core::search::{self, SearchQuery};
 use crate::core::store::Store;
 use crate::core::tasks::{self, NewTask, TaskPatch, TaskQuery};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::mcp::args::{
-    AddCommentArgs, CreateProjectArgs, CreateTaskArgs, DeleteDocumentArgs, GetTaskArgs,
-    ListDocumentsArgs, ListProjectsArgs, ListTasksArgs, ReadDocumentArgs, SearchArgs,
-    UpdateTaskArgs, WriteDocumentArgs, parse_args, reject_dependencies,
+    AddCommentArgs, CreateProjectArgs, CreateTaskArgs, DeleteDocumentArgs, GetScheduleArgs,
+    GetTaskArgs, ListDocumentsArgs, ListProjectsArgs, ListTasksArgs, ReadDocumentArgs, SearchArgs,
+    UpdateTaskArgs, WriteDocumentArgs, dep_specs, parse_args,
 };
 use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
@@ -198,6 +199,14 @@ impl CatnapMcp {
                 Ok(json!({ "results": search::search(&self.store, q).await? }))
             }
             "get_task" => get_task(&self.store, parse_args(args)?).await,
+            "get_schedule" => {
+                let a: GetScheduleArgs = parse_args(args)?;
+                let q = ScheduleQuery {
+                    project: a.project.as_deref().map(ProjectKey::parse).transpose()?,
+                    horizon_days: a.horizon_days,
+                };
+                to_value(schedule::get_schedule(&self.store, ctx, q).await?)
+            }
             "create_task" => {
                 let raw = args.clone();
                 create_task(&self.store, ctx, parse_args(args)?, &raw).await
@@ -246,7 +255,6 @@ async fn create_task(
     a: CreateTaskArgs,
     raw: &Value,
 ) -> Result<Value, Error> {
-    reject_dependencies("depends_on", &a.depends_on)?;
     let input = NewTask {
         project: ProjectKey::parse(&a.project)?,
         title: a.title,
@@ -259,6 +267,7 @@ async fn create_task(
         estimate_minutes: a.estimate_minutes,
         is_milestone: a.is_milestone,
         labels: a.labels,
+        depends_on: dep_specs(a.depends_on)?,
     };
     match a.idempotency_key {
         Some(k) => {
@@ -270,15 +279,12 @@ async fn create_task(
 }
 
 async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Value, Error> {
-    reject_dependencies("depends_on_add", &a.depends_on_add)?;
-    reject_dependencies("depends_on_remove", &a.depends_on_remove)?;
     let key = TaskKey::parse(&a.task)?;
     let parent = match a.parent {
         Some(Some(p)) => Some(Some(TaskKey::parse(&p)?)),
         Some(None) => Some(None),
         None => None,
     };
-    // shift_dependents is accepted but has no effect until dependencies exist.
     let patch = TaskPatch {
         expected_revision: a.expected_revision,
         title: a.title,
@@ -294,6 +300,13 @@ async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Valu
         archived: a.archived,
         labels_add: a.labels_add,
         labels_remove: a.labels_remove,
+        depends_on_add: dep_specs(a.depends_on_add)?,
+        depends_on_remove: a
+            .depends_on_remove
+            .iter()
+            .map(|k| TaskKey::parse(k))
+            .collect::<Result<_, _>>()?,
+        shift_dependents: a.shift_dependents.unwrap_or(false),
         note: a.note,
     };
     to_value(tasks::update_task(store, ctx, &key, patch).await?)

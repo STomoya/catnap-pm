@@ -3,6 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::core::Error;
 
 /// A `tasks` row with its key, project key, and parent key.
+#[derive(Clone)]
 pub(crate) struct TaskRow {
     pub id: i64,
     pub parent_id: Option<i64>,
@@ -178,6 +179,21 @@ pub(crate) fn update(
             id,
             revision
         ],
+    )? == 1)
+}
+
+/// Moves a task's dates and bumps its revision, guarded by the revision read in this transaction.
+pub(crate) fn set_dates(
+    conn: &Connection,
+    id: i64,
+    revision: i64,
+    start: Option<String>,
+    due: Option<String>,
+) -> Result<bool, Error> {
+    Ok(conn.execute(
+        "UPDATE tasks SET start_date = ?3, due_date = ?4, revision = revision + 1
+          WHERE id = ?1 AND revision = ?2",
+        params![id, revision, start, due],
     )? == 1)
 }
 
