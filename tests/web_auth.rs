@@ -37,6 +37,17 @@ const ROUTES: &[(&str, &str)] = &[
     ("POST", "/ui/docs/CAT"),
     ("POST", "/ui/docs/CAT/restore"),
     ("POST", "/ui/docs/CAT/archive"),
+    ("GET", "/notes"),
+    ("GET", "/clipboard"),
+    ("GET", "/ui/clipboard/rev"),
+    ("POST", "/ui/notes"),
+    ("PUT", "/ui/notes/1"),
+    ("POST", "/ui/notes/1/archive"),
+    ("POST", "/ui/notes/1/restore"),
+    ("POST", "/ui/notes/1/versions/1/restore"),
+    ("POST", "/ui/notes/preview"),
+    ("PUT", "/ui/clipboard"),
+    ("POST", "/ui/clipboard/clear"),
 ];
 
 async fn post_login(a: &Web, password: &str) -> axum::http::Response<Body> {

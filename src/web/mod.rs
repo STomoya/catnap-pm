@@ -19,7 +19,9 @@ use crate::config::Config;
 use crate::core::Error;
 use crate::core::store::Store;
 use crate::mcp;
-use crate::web::pages::{activity, board, docs, list, login, projects, search, settings, task};
+use crate::web::pages::{
+    activity, board, clipboard, docs, list, login, notes, projects, search, settings, task,
+};
 
 /// Shared state for the browser routes.
 #[derive(Clone)]
@@ -44,7 +46,25 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
         .route("/logo.svg", get(assets::logo))
         .route("/static/{*path}", get(assets::static_file))
         .route("/login", get(login::login_page).post(login::login));
+    // Notes and the Clipboard hold personal text: no browser or proxy may keep a copy (spec 5.13).
+    let private = Router::new()
+        .route("/notes", get(notes::notes_page))
+        .route("/ui/notes", post(notes::create))
+        .route("/ui/notes/preview", post(notes::preview))
+        .route("/ui/notes/{id}", axum::routing::put(notes::update))
+        .route("/ui/notes/{id}/archive", post(notes::archive))
+        .route("/ui/notes/{id}/restore", post(notes::restore))
+        .route(
+            "/ui/notes/{id}/versions/{rev}/restore",
+            post(notes::restore_version),
+        )
+        .route("/clipboard", get(clipboard::clipboard_page))
+        .route("/ui/clipboard", axum::routing::put(clipboard::save))
+        .route("/ui/clipboard/clear", post(clipboard::clear))
+        .route("/ui/clipboard/rev", get(clipboard::revision))
+        .layer(axum::middleware::map_response(no_store));
     let protected = Router::new()
+        .merge(private)
         .route("/", get(projects::root))
         .route("/projects", get(projects::list).post(projects::create))
         .route("/go", get(projects::go))
@@ -83,6 +103,14 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
         .layer(from_fn(headers::security_headers))
         .layer(from_fn(headers::request_log))
         .layer(from_fn_with_state(allowed, host::check_host)))
+}
+
+async fn no_store(mut res: Response) -> Response {
+    res.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    res
 }
 
 async fn healthz() -> &'static str {

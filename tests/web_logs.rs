@@ -28,3 +28,44 @@ async fn request_log_has_no_body() {
     );
     assert!(!text.contains("hunter2-secret"));
 }
+
+#[tokio::test]
+async fn no_log_line_contains_note_body() {
+    use serde_json::json;
+    let (logs, _g) = capture_logs();
+    let a = app().await;
+    let au = login(&a).await;
+    let title = "Zebra-title-7781";
+    let text = "quagga-body-5521";
+    let res = send_json(
+        &a,
+        "POST",
+        "/ui/notes",
+        &json!({"title": title, "body": text}),
+        &au,
+    )
+    .await;
+    let id: i64 = serde_json::from_str::<serde_json::Value>(&body(res).await).unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let put = json!({"title": title, "body": format!("{text} again"), "expected_revision": 1});
+    send_json(&a, "PUT", &format!("/ui/notes/{id}"), &put, &au).await;
+    send_json(&a, "PUT", &format!("/ui/notes/{id}"), &put, &au).await;
+    let token = ["gh", "p_", "aB3dE5gH7jK9mN1pQ2sT4vW6yZ8aB3dE5gH7j"].concat();
+    send_json(
+        &a,
+        "PUT",
+        "/ui/clipboard",
+        &json!({"body": format!("{text} {token}")}),
+        &au,
+    )
+    .await;
+    let out = logs.text();
+    assert!(
+        out.contains("/ui/notes"),
+        "request lines are captured: {out}"
+    );
+    for secret in [title, text, &token] {
+        assert!(!out.contains(secret), "{secret} leaked into logs: {out}");
+    }
+}

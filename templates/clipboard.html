@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Clipboard{% endblock %}
+{% block main %}
+<p class="msg warn">Not for secrets: stored as plain text.</p>
+<div id="clip-stale" class="msg warn" hidden>Changed on another device. <a class="btn" href="/clipboard">Load</a></div>
+<main class="page">
+<form class="pn wide stack" id="clip-form" data-clip-form data-save>
+<span class="pt acc">Clipboard · rev <span data-clip-rev>{{ clip.info.revision }}</span></span>
+<label class="sr" for="clip-body">Clipboard text</label>
+<textarea id="clip-body" name="body" rows="20" data-rev="{{ clip.info.revision }}" autofocus>{{ clip.body }}</textarea>
+<div class="row">
+<button class="btn pr" type="submit" title="Save (Ctrl+S)">Save</button>
+<button class="btn" type="button" data-copy data-copy-target="#clip-body">Copy all</button>
+</div>
+</form>
+<form class="pn narrow stack" method="post" action="/ui/clipboard/clear">
+<span class="pt">Clear</span>
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<label class="ck"><input type="checkbox" name="keep_history" value="1">keep history</label>
+<p class="m">Without "keep history", the saved versions are deleted permanently.</p>
+<button class="btn dg" type="submit">Clear</button>
+</form>
+<section class="pn narrow f" aria-label="History">
+<span class="pt">History · {{ history.len() }}</span>
+{% for h in history %}<div class="ln"><span>rev {{ h.revision }}</span><span class="m grow">{{ h.created_at }} · {{ h.size }}B</span>
+<form method="post" action="/ui/notes/{{ clip.info.id }}/versions/{{ h.revision }}/restore"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="revision" value="{{ clip.info.revision }}"><button class="btn" type="submit">Restore</button></form></div>{% endfor %}
+{% if history.is_empty() %}<p class="m">No earlier contents.</p>{% endif %}
+</section>
+</main>
+{% include "_secret_dialog.html" %}
+{% endblock %}
+{% block keys %}<span><span class="k">^s</span> save</span>{% endblock %}

@@ -140,3 +140,10 @@ table.tb { border-collapse: collapse; width: 100%; }
 /* Login */
 .login { margin: 12vh auto 0; width: min(360px, 92vw); }
 .login img { width: 96px; height: 96px; align-self: center; }
+.msg.warn { border-color: var(--warning); }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.split > textarea { min-height: 20em; }
+@media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
+.code-edit { font-family: inherit; min-height: 24em; }
+.feed .ev { align-items: baseline; flex-wrap: wrap; }
+dialog.dialog::backdrop { background: rgb(0 0 0 / 50%); }

@@ -1,8 +1,10 @@
 pub mod activity;
 pub mod board;
+pub mod clipboard;
 pub mod docs;
 pub mod list;
 pub mod login;
+pub mod notes;
 pub mod projects;
 pub mod search;
 pub mod settings;

@@ -170,6 +170,80 @@
     });
   });
 
+  // Notes and Clipboard save as JSON so line breaks are stored exactly as typed (spec 5.13).
+  async function sendJson(method, url, payload) {
+    const res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
+      body: JSON.stringify(payload),
+    });
+    let data = null;
+    try { data = await res.json(); } catch (_) { data = null; }
+    return { res, data };
+  }
+
+  function askSecret(patterns) {
+    const dlg = $('#secret-dialog');
+    if (!dlg) return Promise.resolve(false);
+    $('[data-patterns]', dlg).textContent = patterns.join(', ');
+    dlg.returnValue = 'cancel';
+    dlg.showModal();
+    return new Promise((resolve) => dlg.addEventListener('close', () => resolve(dlg.returnValue === 'confirm'), { once: true }));
+  }
+
+  async function saveJson(method, url, payload) {
+    let { res, data } = await sendJson(method, url, payload);
+    if (res.status === 422 && data && data.error === 'secret_suspected') {
+      if (!(await askSecret(data.patterns || []))) return null;
+      ({ res, data } = await sendJson(method, url, { ...payload, confirm_secret: true }));
+    }
+    if (res.ok) return data;
+    if (res.status === 409) flash('This changed elsewhere. Nothing was saved. Your text is still here; copy it, then reload to see the current version.');
+    else flash((data && data.message) || `Save failed (${res.status}). Nothing was saved.`);
+    return null;
+  }
+
+  document.addEventListener('submit', async (e) => {
+    const form = e.target;
+    if (form.matches('[data-note-form]')) {
+      e.preventDefault();
+      const id = form.dataset.id;
+      const payload = {
+        title: form.elements.title.value,
+        body: form.elements.body.value,
+        tags: form.elements.tags.value.split(',').map((t) => t.trim()).filter(Boolean),
+        pinned: form.elements.pinned.checked,
+      };
+      if (id) payload.expected_revision = Number(form.dataset.rev);
+      const data = await saveJson(id ? 'PUT' : 'POST', id ? `/ui/notes/${id}` : '/ui/notes', payload);
+      if (data) window.location.href = `/notes?id=${data.id}`;
+    } else if (form.matches('[data-clip-form]')) {
+      e.preventDefault();
+      const ta = form.elements.body;
+      const data = await saveJson('PUT', '/ui/clipboard', { body: ta.value });
+      if (!data) return;
+      ta.dataset.rev = String(data.revision);
+      ta.defaultValue = ta.value;
+      $$('[data-clip-rev]').forEach((el) => { el.textContent = String(data.revision); });
+      flash('Saved.', 'ok');
+    }
+  });
+
+  // Clipboard freshness: on focus, pick up another device's save unless there are unsaved edits here.
+  window.addEventListener('focus', async () => {
+    const ta = $('#clip-body');
+    if (!ta) return;
+    try {
+      const res = await fetch('/ui/clipboard/rev', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const { revision } = await res.json();
+      if (String(revision) === ta.dataset.rev) return;
+      if (ta.value === ta.defaultValue) window.location.reload();
+      else { const n = $('#clip-stale'); if (n) n.hidden = false; }
+    } catch (_) { /* offline: keep what is on screen */ }
+  });
+
   function help() {
     const keys = $$('.keys span').map((s) => s.textContent.trim()).filter(Boolean);
     flash(`Keys: ${keys.join(' · ')}`, 'ok');

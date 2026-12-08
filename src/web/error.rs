@@ -120,3 +120,24 @@ impl From<Error> for UiError {
         UiError { err, hx: false }
     }
 }
+
+/// A core error as the JSON body the notes and clipboard scripts read: `{error, message, ...}`.
+/// `conflict` adds `current_revision` and `current`; `secret_suspected` adds `patterns` (names, never the text).
+pub fn json_error(e: Error) -> Response {
+    let status = status_of(&e);
+    let mut body = serde_json::json!({ "error": e.code(), "message": message_of(&e) });
+    match &e {
+        Error::Conflict {
+            current_revision,
+            current,
+            ..
+        } => {
+            body["message"] = "This changed elsewhere. Nothing was saved.".into();
+            body["current_revision"] = (*current_revision).into();
+            body["current"] = current.clone();
+        }
+        Error::SecretSuspected { patterns } => body["patterns"] = serde_json::json!(patterns),
+        _ => {}
+    }
+    (status, axum::Json(body)).into_response()
+}
