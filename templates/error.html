@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ status }} · catnap</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main class="login">
+<section class="pn danger stack">
+<span class="pt bad">error {{ status }}</span>
+<p>{{ message }}</p>
+{% if let Some(d) = detail %}<p class="m">{{ d }}</p>{% endif %}
+<p><a href="/">Back to catnap</a></p>
+</section>
+</main>
+</body>
+</html>

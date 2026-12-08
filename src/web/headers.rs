@@ -30,3 +30,17 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
     }
     res
 }
+
+/// Logs method, path, status and duration only: never the query, headers or body (spec 5.13, 10).
+pub async fn request_log(req: Request, next: Next) -> Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_owned();
+    let start = std::time::Instant::now();
+    let res = next.run(req).await;
+    tracing::info!(
+        "{method} {path} {} {}ms",
+        res.status().as_u16(),
+        start.elapsed().as_millis()
+    );
+    res
+}

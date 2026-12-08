@@ -1,32 +1,68 @@
 pub mod assets;
+pub mod error;
 pub mod headers;
 pub mod host;
+pub mod pages;
+pub mod session;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
-use axum::routing::get;
+use axum::http::StatusCode;
+use axum::middleware::{from_fn, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 
+use crate::bucket::TokenBucket;
 use crate::config::Config;
 use crate::core::Error;
 use crate::core::store::Store;
 use crate::mcp;
+use crate::web::pages::{home, login};
+
+/// Shared state for the browser routes.
+#[derive(Clone)]
+pub struct AppState {
+    pub store: Store,
+    pub cfg: Arc<Config>,
+    /// One global bucket for failed logins (spec 10): behind a proxy every request has the same address.
+    pub login_bucket: Arc<Mutex<TokenBucket>>,
+}
 
 pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
     let allowed = Arc::new(cfg.server.allowed_hosts.clone());
-    Ok(Router::new()
+    let per_minute = cfg.auth.login_failures_per_minute;
+    let st = AppState {
+        store: store.clone(),
+        cfg: Arc::new(cfg.clone()),
+        login_bucket: Arc::new(Mutex::new(TokenBucket::new(per_minute, per_minute))),
+    };
+    let public = Router::new()
         .route("/healthz", get(healthz))
         .route("/favicon.svg", get(assets::favicon))
         .route("/logo.svg", get(assets::logo))
         .route("/static/{*path}", get(assets::static_file))
+        .route("/login", get(login::login_page).post(login::login));
+    let protected = Router::new()
+        .route("/", get(home::home))
+        .route("/logout", post(login::logout))
+        .route("/ui/theme", post(login::set_theme))
+        .fallback(not_found)
+        .layer(from_fn_with_state(st.clone(), session::require_csrf))
+        .layer(from_fn_with_state(st.clone(), session::require_session));
+    Ok(public
+        .merge(protected)
+        .with_state(st)
         .nest_service("/mcp", mcp::service(store, cfg)?)
-        .layer(axum::middleware::from_fn(headers::security_headers))
-        .layer(axum::middleware::from_fn_with_state(
-            allowed,
-            host::check_host,
-        )))
+        .layer(from_fn(headers::security_headers))
+        .layer(from_fn(headers::request_log))
+        .layer(from_fn_with_state(allowed, host::check_host)))
 }
 
 async fn healthz() -> &'static str {
     "ok"
+}
+
+async fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, "not found").into_response()
 }

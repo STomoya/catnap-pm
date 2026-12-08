@@ -7,10 +7,10 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::bucket::TokenBucket;
 use crate::core::Ctx;
 use crate::core::auth::{self, Scope};
 use crate::core::store::Store;
-use crate::mcp::bucket::TokenBucket;
 use crate::mcp::errors::{json_response, rate_limited};
 
 /// The authenticated caller of an MCP request, set by `require_bearer`.

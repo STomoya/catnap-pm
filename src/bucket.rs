@@ -20,16 +20,29 @@ impl TokenBucket {
         }
     }
 
-    /// Takes one token, or returns the whole seconds until one is available.
-    pub fn take(&mut self, now: Instant) -> Result<(), u64> {
+    /// Without taking a token: `Some(seconds)` until one is available, `None` if one is available now.
+    pub fn exhausted(&mut self, now: Instant) -> Option<u64> {
         if self.per_sec == 0.0 {
-            return Ok(());
+            return None;
         }
+        self.refill(now);
+        (self.tokens < 1.0).then(|| ((1.0 - self.tokens) / self.per_sec).ceil().max(1.0) as u64)
+    }
+
+    fn refill(&mut self, now: Instant) {
         if let Some(last) = self.last {
             let elapsed = now.saturating_duration_since(last).as_secs_f64();
             self.tokens = (self.tokens + elapsed * self.per_sec).min(self.capacity);
         }
         self.last = Some(now);
+    }
+
+    /// Takes one token, or returns the whole seconds until one is available.
+    pub fn take(&mut self, now: Instant) -> Result<(), u64> {
+        if self.per_sec == 0.0 {
+            return Ok(());
+        }
+        self.refill(now);
         if self.tokens >= 1.0 {
             self.tokens -= 1.0;
             return Ok(());

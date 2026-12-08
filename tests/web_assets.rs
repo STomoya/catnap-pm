@@ -54,7 +54,6 @@ async fn static_path_traversal_is_404() {
 }
 
 #[tokio::test]
-#[ignore = "enabled in Task 3"]
 async fn html_responses_carry_csp() {
     let a = app().await;
     let res = get(&a, "/login").await;

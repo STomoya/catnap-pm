@@ -2,9 +2,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::bucket::TokenBucket;
 use crate::config::Limits;
 use crate::core::Error;
-use crate::mcp::bucket::TokenBucket;
 
 /// Per-actor protection against runaway agents (spec section 7.2).
 pub struct LoopGuard {

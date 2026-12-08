@@ -1,6 +1,5 @@
 pub mod args;
 pub mod auth;
-pub mod bucket;
 pub mod catalog;
 pub mod classify;
 pub mod errors;
