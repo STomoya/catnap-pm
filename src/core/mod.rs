@@ -8,6 +8,7 @@ pub mod events;
 pub mod filters;
 pub(crate) mod graph;
 pub mod idempotency;
+pub mod notes;
 pub mod ordering;
 pub mod projects;
 pub mod schedule;

@@ -11,6 +11,7 @@ pub(crate) mod fts;
 pub(crate) mod idempotency;
 pub(crate) mod labels;
 mod migrate;
+pub(crate) mod notes;
 pub(crate) mod projects;
 pub(crate) mod schedule;
 pub(crate) mod search;
