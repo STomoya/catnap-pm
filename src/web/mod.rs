@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::core::Error;
 use crate::core::store::Store;
 use crate::mcp;
-use crate::web::pages::{board, list, login, projects, search, settings, task};
+use crate::web::pages::{activity, board, list, login, projects, search, settings, task};
 
 /// Shared state for the browser routes.
 #[derive(Clone)]
@@ -57,6 +57,8 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
         .route("/ui/tasks/{key}/move", post(board::move_card))
         .route("/ui/filters", post(list::save_filter_route))
         .route("/settings", get(settings::settings))
+        .route("/activity", get(activity::activity))
+        .route("/ui/events/{id}/undo", post(activity::undo_event))
         .route("/settings/tokens", post(settings::mint))
         .route("/settings/tokens/{name}/revoke", post(settings::revoke))
         .route("/ui/filters/{name}/delete", post(list::delete_filter_route))

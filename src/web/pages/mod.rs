@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod board;
 pub mod list;
 pub mod login;

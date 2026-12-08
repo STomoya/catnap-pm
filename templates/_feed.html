@@ -1,0 +1,17 @@
+<div id="feed" class="feed">
+{% for e in entries %}
+<div class="ln ev">
+<span class="m">{{ e.at }}</span>
+<span class="acc">{{ e.actor }}</span>
+<span>{{ e.action }}</span>
+{% if let Some(k) = e.key %}{% if let Some(h) = e.href %}<a href="{{ h }}">{{ k }}</a>{% else %}<span>{{ k }}</span>{% endif %}{% endif %}
+<div class="grow">
+{% for c in e.changes %}<div class="wrap">{{ c }}</div>{% endfor %}
+{% if let Some(n) = e.note %}<div class="m">“{{ n }}”</div>{% endif %}
+</div>
+{% if e.undoable %}<button class="btn" type="button" hx-post="/ui/events/{{ e.id }}/undo" hx-target="#feed" hx-swap="outerHTML" hx-confirm="Undo this change and everything written with it?">Undo</button>{% endif %}
+</div>
+{% endfor %}
+{% if entries.is_empty() %}<p class="m">No activity.</p>{% endif %}
+{% if let Some(o) = older %}<p><a class="btn" href="{{ o }}">Older</a></p>{% endif %}
+</div>

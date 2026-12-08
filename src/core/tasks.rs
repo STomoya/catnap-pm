@@ -395,6 +395,17 @@ pub(crate) fn load_task(conn: &Connection, r: TaskRow) -> Result<Task, Error> {
     })
 }
 
+impl From<&Task> for TaskBrief {
+    fn from(t: &Task) -> TaskBrief {
+        TaskBrief {
+            key: t.key.clone(),
+            title: t.title.clone(),
+            status: t.status,
+            revision: t.revision,
+        }
+    }
+}
+
 pub(crate) fn brief(r: TaskRow) -> Result<TaskBrief, Error> {
     Ok(TaskBrief {
         status: Status::parse(&r.status).map_err(|e| Error::Internal(e.to_string()))?,
@@ -525,8 +536,10 @@ pub async fn update_task(
         .await
 }
 
-struct ValidPatch {
+pub(crate) struct ValidPatch {
     raw: TaskPatch,
+    /// False for undo, whose transaction already holds an inverse for every cascaded subtask.
+    cascade: bool,
     start_date: Option<Option<Date>>,
     due_date: Option<Option<Date>>,
     labels_add: Vec<String>,
@@ -569,12 +582,24 @@ impl ValidPatch {
             )));
         }
         Ok(ValidPatch {
+            cascade: true,
             start_date: patch_date("start_date", &raw.start_date)?,
             due_date: patch_date("due_date", &raw.due_date)?,
             labels_add,
             labels_remove,
             raw,
         })
+    }
+}
+
+impl ValidPatch {
+    /// An undo patch: may subtract logged time, and never cascades archive state.
+    pub(crate) fn for_undo(mut raw: TaskPatch) -> Result<ValidPatch, Error> {
+        let minutes = raw.add_actual_minutes.take();
+        let mut v = ValidPatch::new(raw)?;
+        v.raw.add_actual_minutes = minutes;
+        v.cascade = false;
+        Ok(v)
     }
 }
 
@@ -658,7 +683,7 @@ impl Fields {
     }
 }
 
-fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, Error> {
+pub(crate) fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, Error> {
     let row = find_task(tx.conn(), key)?;
     if p.raw.expected_revision.is_some_and(|r| r != row.revision) {
         return Err(conflict(tx.conn(), row));
@@ -693,13 +718,17 @@ fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<TaskWrite, 
     persist(tx.conn(), id, revision, &new)?;
     let action = event_action(&old, &new, &diff);
     tx.event("task", id, action, Some(&diff), p.raw.note.as_deref())?;
-    let mut changed = cascade_archive(
-        tx,
-        id,
-        &old.archived_at,
-        &new.archived_at,
-        p.raw.note.as_deref(),
-    )?;
+    let mut changed = if p.cascade {
+        cascade_archive(
+            tx,
+            id,
+            &old.archived_at,
+            &new.archived_at,
+            p.raw.note.as_deref(),
+        )?
+    } else {
+        Vec::new()
+    };
     if p.raw.shift_dependents && moved_later(&old, &new) {
         for s in shift_dependents(tx, id, &new, p.raw.note.as_deref())? {
             changed.retain(|c| c.key != s.key);

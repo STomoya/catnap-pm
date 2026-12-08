@@ -18,6 +18,7 @@ pub mod store;
 pub mod task_list;
 pub mod tasks;
 pub mod types;
+pub mod undo;
 
 use std::fmt;
 

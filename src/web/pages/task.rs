@@ -15,7 +15,7 @@ use crate::core::types::{Status, TaskKey};
 use crate::web::AppState;
 use crate::web::error::{UiError, message_of, status_of};
 use crate::web::markdown;
-use crate::web::pages::{Chrome, STATUSES, page, status_label};
+use crate::web::pages::{Chrome, STATUSES, activity, page, status_label};
 use crate::web::session::{Hx, Session};
 
 const COMMENTS: u32 = 100;
@@ -92,6 +92,7 @@ struct TaskPage {
     comments: Vec<CommentView>,
     form: EditValues,
     error: Option<(String, Option<String>)>,
+    feed: activity::Feed,
     statuses: [Status; 6],
     dep_types: [&'static str; 4],
 }
@@ -140,6 +141,7 @@ async fn render(
         Some(task.project.clone()),
     )
     .await?;
+    let feed = activity::feed(st, s, &activity::FeedQuery::for_task(&task.key)).await?;
     let p = TaskPage {
         chrome,
         status_label: status_label(task.status),
@@ -150,6 +152,7 @@ async fn render(
         comments: comments.into_iter().map(comment_view).collect(),
         form: form.unwrap_or_else(|| EditValues::from_task(&task)),
         error: failure.map(|e| (message_of(e), conflict_detail(e))),
+        feed,
         t: task,
         statuses: STATUSES,
         dep_types: [

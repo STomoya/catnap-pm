@@ -36,6 +36,7 @@
 <p class="sec">subtasks</p>
 {% for c in subtasks %}<div class="ln"><a href="/t/{{ c.key }}">{{ c.key }}</a><span class="grow">{{ c.title }}</span><span class="st-{{ c.status.as_str() }}">{{ self.label(c.status) }}</span></div>{% endfor %}
 {% endif %}
+<details class="sec-d"><summary class="sec">activity</summary>{{ feed|safe }}</details>
 <p class="sec" id="comments">comments {{ comments.len() }}</p>
 {% for c in comments %}<div class="ln"><span class="acc">{{ c.author }}</span><div class="grow md">{{ c.html|safe }}</div><span class="m">{{ c.at }}</span></div>{% endfor %}
 <form class="stack" method="post" action="/ui/tasks/{{ t.key }}/comments">
