@@ -439,3 +439,22 @@ async fn list_filters_prefix_and_archived() {
         ["notes.md", "spec/a.md", "spec/b.md"]
     );
 }
+
+#[tokio::test]
+async fn history_lists_versions_newest_first() {
+    use catnap::core::documents::{document_history, document_usage};
+    let (_d, s) = setup().await;
+    let lim = Documents::default();
+    w(&s, &lim, "a.md", "one", None).await.unwrap();
+    w(&s, &lim, "a.md", "two!", Some(1)).await.unwrap();
+    w(&s, &lim, "a.md", "three", Some(2)).await.unwrap();
+    let h = document_history(&s, &cat(), "a.md").await.unwrap();
+    let revs: Vec<i64> = h.iter().map(|v| v.revision).collect();
+    assert_eq!(revs, vec![2, 1], "current revision 3 excluded");
+    assert_eq!(h[0].size, 4);
+    assert_eq!(h[0].actor, "me");
+    assert!(document_history(&s, &cat(), "missing.md").await.is_err());
+    let (count, bytes) = document_usage(&s, &cat()).await.unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(bytes, 5 + 4 + 3);
+}

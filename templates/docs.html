@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ project }} docs{% endblock %}
+{% block toolbar %}
+<div class="bar">
+<span class="acc">{{ project }}</span><span>docs</span>
+<span class="m">{{ usage.count }} / {{ usage.max_count }} docs · {{ usage.kib }} / {{ usage.max_kib }} KiB</span>
+<a class="btn" href="/p/{{ project }}/docs/edit">New doc</a>
+{% if archived %}<a class="btn" href="/p/{{ project }}/docs">Hide archived</a>{% else %}<a class="btn" href="/p/{{ project }}/docs?archived=1">Show archived</a>{% endif %}
+</div>
+{% endblock %}
+{% block main %}
+<main class="page">
+<nav class="pn narrow f" aria-label="Documents">
+<span class="pt acc">Files · {{ docs.len() }}</span>
+{% for d in docs %}<div class="ln"><a class="grow wrap" href="/p/{{ project }}/docs?path={{ d.path|urlencode }}{% if archived %}&amp;archived=1{% endif %}">{{ d.path }}</a>{% if d.archived_at.is_some() %}<span class="m">archived</span>{% endif %}<span class="m">{{ d.size }}B</span></div>{% endfor %}
+{% if docs.is_empty() %}<p class="m">No documents.</p>{% endif %}
+</nav>
+{% if let Some(v) = viewed %}
+<section class="pn wide f" aria-label="{{ v.doc.info.path }}">
+<span class="pt acc">{{ v.doc.info.path }} · rev {{ v.doc.info.revision }}</span>
+<div class="row m"><span>updated {{ v.doc.info.updated_at }}</span><span>{{ v.doc.info.size }} bytes</span>{% if v.doc.info.archived_at.is_some() %}<span class="warn">archived</span>{% endif %}</div>
+<div class="row">
+<a class="btn" href="/p/{{ project }}/docs/edit?path={{ v.doc.info.path|urlencode }}" title="Edit (e)" data-key="e">Edit</a>
+{% if v.doc.info.archived_at.is_none() %}<form method="post" action="/ui/docs/{{ project }}/archive"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="path" value="{{ v.doc.info.path }}"><input type="hidden" name="revision" value="{{ v.doc.info.revision }}"><button class="btn dg" type="submit">Archive</button></form>{% endif %}
+</div>
+<article class="md">{{ v.html|safe }}</article>
+<p class="sec">history</p>
+{% for h in v.history %}<div class="ln"><span>rev {{ h.revision }}</span><span class="m">{{ h.actor }}</span><span class="m grow">{{ h.created_at }} · {{ h.size }}B</span>
+<form method="post" action="/ui/docs/{{ project }}/restore"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="path" value="{{ v.doc.info.path }}"><input type="hidden" name="rev" value="{{ h.revision }}"><input type="hidden" name="revision" value="{{ v.doc.info.revision }}"><button class="btn" type="submit">Restore</button></form></div>{% endfor %}
+{% if v.history.is_empty() %}<p class="m">No earlier revisions stored.</p>{% endif %}
+</section>
+{% endif %}
+</main>
+{% endblock %}

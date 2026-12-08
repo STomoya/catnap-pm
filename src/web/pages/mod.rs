@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod board;
+pub mod docs;
 pub mod list;
 pub mod login;
 pub mod projects;

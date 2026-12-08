@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{% if path.is_empty() %}New doc{% else %}Edit {{ path }}{% endif %}{% endblock %}
+{% block main %}
+{% if let Some((msg, saved)) = error %}<div class="msg err" role="alert"><span class="bad">{{ msg }}</span>{% if let Some(r) = saved %}<span>Someone saved rev {{ r }} while you were editing. Your text is kept below.</span> <a class="btn" href="/p/{{ project }}/docs/edit?path={{ path|urlencode }}">Load rev {{ r }}</a>{% endif %}</div>{% endif %}
+<main class="page">
+<form class="pn wide stack" method="post" action="/ui/docs/{{ project }}" data-save>
+<span class="pt acc">{% if path.is_empty() %}New doc{% else %}{{ path }}{% endif %}</span>
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<input type="hidden" name="revision" value="{{ revision }}">
+<label for="d-path">Path</label>
+<input id="d-path" name="path" type="text" value="{{ path }}" required maxlength="200" placeholder="spec/SPEC.md"{% if !revision.is_empty() %} readonly{% endif %}>
+<label for="d-content">Content</label>
+<textarea id="d-content" name="content" rows="24" class="code-edit">{{ content }}</textarea>
+<label for="d-file">Load from a file</label>
+<input id="d-file" type="file" data-file-into="#d-content">
+<label for="d-note">Note (why)</label>
+<input id="d-note" name="note" type="text" maxlength="500" value="{{ note }}">
+<div class="row"><button class="btn pr" type="submit" title="Save (Ctrl+S)">Save</button>{% if !path.is_empty() && !revision.is_empty() %}<a class="btn" href="/p/{{ project }}/docs?path={{ path|urlencode }}">Cancel</a>{% endif %}</div>
+</form>
+</main>
+{% endblock %}
+{% block keys %}<span><span class="k">^s</span> save</span>{% endblock %}

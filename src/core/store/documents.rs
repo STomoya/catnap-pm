@@ -201,3 +201,18 @@ pub(crate) fn by_id(conn: &Connection, project_id: i64, id: i64) -> Result<Optio
         )
         .optional()?)
 }
+
+/// `(revision, size, actor, created_at)` of a document's stored versions, newest first.
+pub(crate) fn history(
+    conn: &Connection,
+    doc_id: i64,
+) -> Result<Vec<(i64, i64, String, String)>, Error> {
+    let mut st = conn.prepare(
+        "SELECT revision, size, actor, created_at FROM document_versions
+          WHERE document_id = ?1 ORDER BY revision DESC",
+    )?;
+    let rows = st.query_map([doc_id], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}

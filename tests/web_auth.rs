@@ -32,6 +32,11 @@ const ROUTES: &[(&str, &str)] = &[
     ("POST", "/settings/tokens/x/revoke"),
     ("GET", "/activity"),
     ("POST", "/ui/events/1/undo"),
+    ("GET", "/p/CAT/docs"),
+    ("GET", "/p/CAT/docs/edit"),
+    ("POST", "/ui/docs/CAT"),
+    ("POST", "/ui/docs/CAT/restore"),
+    ("POST", "/ui/docs/CAT/archive"),
 ];
 
 async fn post_login(a: &Web, password: &str) -> axum::http::Response<Body> {

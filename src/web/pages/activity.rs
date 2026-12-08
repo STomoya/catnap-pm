@@ -36,6 +36,9 @@ impl From<EventRow> for Entry {
         let href = match (e.entity_type.as_str(), &e.entity_key) {
             ("task" | "comment", Some(k)) => Some(format!("/t/{k}")),
             ("project", Some(k)) => Some(format!("/p/{k}/board")),
+            ("document", Some(k)) => k
+                .split_once(':')
+                .map(|(p, path)| format!("/p/{p}/docs?path={}", pct(path))),
             _ => None,
         };
         Entry {

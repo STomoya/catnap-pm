@@ -157,6 +157,19 @@
     return true;
   });
 
+  // Load a local text file into an editor (docs and notes); nothing is uploaded until Save.
+  document.addEventListener('change', (e) => {
+    const input = e.target.closest('input[type=file][data-file-into]');
+    if (!input || !input.files.length) return;
+    const target = $(input.dataset.fileInto);
+    input.files[0].text().then((text) => {
+      if (text.includes('\u0000')) { flash('That file is binary; only text can be stored.'); return; }
+      target.value = text;
+      const path = $('#d-path');
+      if (path && !path.value && !path.readOnly) path.value = input.files[0].name;
+    });
+  });
+
   function help() {
     const keys = $$('.keys span').map((s) => s.textContent.trim()).filter(Boolean);
     flash(`Keys: ${keys.join(' · ')}`, 'ok');
