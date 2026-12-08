@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{{ project }} list{% endblock %}
+{% block toolbar %}
+<form class="bar" method="get" action="/p/{{ project }}/list">
+<span class="acc">{{ project }}</span><span class="m">{{ project_name }}</span>
+{% for s in statuses %}<label class="ck"><input type="checkbox" name="s_{{ s.as_str() }}" value="1"{% if f.checked(s) %} checked{% endif %}>{{ self.status_label(s) }}</label>{% endfor %}
+<label class="sr" for="fq">Text</label><input id="fq" type="search" name="q" value="{{ f.val(f.q) }}" placeholder="text" data-filter>
+<label class="sr" for="fl">Labels</label><input id="fl" type="text" name="label" value="{{ f.val(f.label) }}" placeholder="labels">
+<label class="sr" for="fp">Max priority</label><select id="fp" name="pmax"><option value="">any P</option>{% for p in 0..5 %}<option value="{{ p }}"{% if f.val(f.pmax) == p.to_string() %} selected{% endif %}>≤ P{{ p }}</option>{% endfor %}</select>
+<label for="fdb" class="m">due before</label><input id="fdb" type="date" name="due_before" value="{{ f.val(f.due_before) }}">
+<label for="fda" class="m">after</label><input id="fda" type="date" name="due_after" value="{{ f.val(f.due_after) }}">
+<label class="ck"><input type="checkbox" name="ready" value="1"{% if f.ready.is_some() %} checked{% endif %}>ready</label>
+<label class="ck"><input type="checkbox" name="blocked" value="1"{% if f.blocked.is_some() %} checked{% endif %}>waiting on deps</label>
+<label class="sr" for="fs">Sort</label><select id="fs" name="sort">{% for (v, l) in [("priority", "priority"), ("due_date", "due date"), ("start_date", "start date"), ("updated_at", "updated"), ("created_at", "created"), ("manual", "manual")] %}<option value="{{ v }}"{% if f.val(f.sort) == *v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+<button class="btn" type="submit" title="Apply filter (f)">Filter</button>
+<a class="btn" href="/p/{{ project }}/list">Reset</a>
+</form>
+{% endblock %}
+{% block main %}
+<main class="page">
+<section class="pn wide f" aria-label="Tasks">
+<span class="pt acc">Tasks · {{ rows.len() }}{% if more.is_some() %}+{% endif %}</span>
+<div class="tbl-wrap"><table class="tb" data-cursor-list>
+<thead><tr><th>KEY</th><th>STATUS</th><th>P</th><th>TITLE</th><th>DUE</th><th>SUB</th></tr></thead>
+<tbody>
+{% for t in rows %}{% include "_task_row.html" %}{% endfor %}
+</tbody></table></div>
+{% if rows.is_empty() %}<p class="m">No tasks match this filter.</p>{% endif %}
+{% if let Some(m) = more %}<p><a class="btn" href="{{ m }}">More tasks</a></p>{% endif %}
+<p class="m">! overdue</p>
+</section>
+<form class="pn narrow stack" method="post" action="/ui/tasks" id="new-task">
+<span class="pt">New task (n)</span>
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<input type="hidden" name="project" value="{{ project }}">
+<label for="nt-title">Title</label>
+<input id="nt-title" name="title" type="text" required maxlength="500" data-new-task>
+<label for="nt-status">Status</label>
+<select id="nt-status" name="status">{% for s in statuses %}<option value="{{ s.as_str() }}"{% if s.as_str() == "todo" %} selected{% endif %}>{{ self.status_label(s) }}</option>{% endfor %}</select>
+<label for="nt-pri">Priority</label>
+<select id="nt-pri" name="priority">{% for p in 0..5 %}<option value="{{ p }}"{% if p == 2 %} selected{% endif %}>P{{ p }}</option>{% endfor %}</select>
+<label for="nt-due">Due</label>
+<input id="nt-due" name="due_date" type="date">
+<button class="btn pr" type="submit">Create</button>
+</form>
+</main>
+{% endblock %}
+{% block keys %}<span><span class="k">j</span><span class="k">k</span> move</span><span><span class="k">⏎</span> open</span><span><span class="k">n</span> new</span><span><span class="k">f</span> filter</span>{% endblock %}

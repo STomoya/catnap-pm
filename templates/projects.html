@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Projects{% endblock %}
+{% block main %}
+<main class="page">
+<section class="pn wide f" aria-label="Projects">
+<span class="pt acc">Projects · {{ projects.len() }}</span>
+{% if projects.is_empty() %}<p class="m">No projects yet. Create one to start.</p>{% endif %}
+<div class="tbl-wrap"><table class="tb">
+<thead><tr><th>KEY</th><th>NAME</th><th>OPEN</th></tr></thead>
+<tbody>
+{% for p in projects %}<tr><td><a class="key" href="/p/{{ p.key }}/board">{{ p.key }}</a></td><td class="wrap">{{ p.name }}</td><td>{{ p.open_tasks }}</td></tr>{% endfor %}
+</tbody></table></div>
+</section>
+<form class="pn narrow stack" method="post" action="/projects">
+<span class="pt">New project</span>
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<label for="pkey">Key (2–10 capitals, e.g. CAT)</label>
+<input id="pkey" name="key" type="text" required maxlength="10" autocomplete="off">
+<label for="pname">Name</label>
+<input id="pname" name="name" type="text" required maxlength="200">
+<label for="pdesc">Description</label>
+<textarea id="pdesc" name="description" rows="3"></textarea>
+<button class="btn pr" type="submit">Create</button>
+</form>
+</main>
+{% endblock %}

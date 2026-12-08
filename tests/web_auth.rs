@@ -13,6 +13,12 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/no-such-page"),
     ("POST", "/logout"),
     ("POST", "/ui/theme"),
+    ("POST", "/projects"),
+    ("GET", "/go?project=CAT"),
+    ("GET", "/p/CAT/list"),
+    ("GET", "/search?q=x"),
+    ("PATCH", "/ui/tasks/CAT-1"),
+    ("POST", "/ui/tasks"),
 ];
 
 async fn post_login(a: &Web, password: &str) -> axum::http::Response<Body> {
@@ -239,7 +245,7 @@ async fn theme_cookie_sets_data_theme() {
         let html = body(
             get_as(
                 &a,
-                "/",
+                "/projects",
                 &Auth {
                     cookie: c,
                     csrf: au.csrf.clone(),
@@ -311,5 +317,7 @@ async fn logout_clears_session() {
     let res = post_form(&a, "/logout", &[], &au).await;
     assert_eq!(res.status(), StatusCode::SEE_OTHER);
     assert!(set_cookie(&res, "catnap_session").contains("Max-Age=0"));
-    assert_eq!(get_as(&a, "/", &au).await.status(), StatusCode::SEE_OTHER);
+    let after = get_as(&a, "/projects", &au).await;
+    assert_eq!(after.status(), StatusCode::SEE_OTHER);
+    assert!(header(&after, "location").starts_with("/login"));
 }

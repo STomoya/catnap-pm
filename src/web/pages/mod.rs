@@ -1,10 +1,16 @@
-pub mod home;
+pub mod list;
 pub mod login;
+pub mod projects;
+pub mod search;
 
 use askama::Template;
 use axum::http::HeaderMap;
 use axum::response::{Html, IntoResponse, Response};
 
+use crate::core::Error;
+use crate::core::projects::{ProjectStatus, list_projects};
+use crate::core::types::Status;
+use crate::web::AppState;
 use crate::web::error::render_failed;
 use crate::web::session::{Session, theme};
 
@@ -12,7 +18,7 @@ use crate::web::session::{Session, theme};
 pub struct Chrome {
     pub csrf: String,
     pub theme: Option<&'static str>,
-    /// The active tab: `board`, `list`, `activity`, `docs`, `notes`, `clipboard`, `settings`, `search` or empty.
+    /// The active tab: `board`, `list`, `activity`, `docs`, `notes`, `clipboard`, `settings`, `search`, `projects` or empty.
     pub nav: &'static str,
     /// The current path and query, for the theme form's way back.
     pub back: String,
@@ -31,6 +37,25 @@ impl Chrome {
             project: None,
             projects: Vec::new(),
         }
+    }
+
+    /// The header with the project switcher filled in.
+    pub async fn load(
+        st: &AppState,
+        s: &Session,
+        headers: &HeaderMap,
+        nav: &'static str,
+        back: String,
+        project: Option<String>,
+    ) -> Result<Chrome, Error> {
+        let mut c = Chrome::new(s, headers, nav, back);
+        c.projects = list_projects(&st.store, ProjectStatus::Active)
+            .await?
+            .into_iter()
+            .map(|p| p.key)
+            .collect();
+        c.project = project;
+        Ok(c)
     }
 
     /// The theme the toggle switches to next: system → dark → light → system.
@@ -56,4 +81,33 @@ pub fn page<T: Template>(t: &T) -> Response {
         Ok(html) => Html(html).into_response(),
         Err(e) => render_failed(e),
     }
+}
+
+/// Status as glyph + word, so it never depends on colour alone.
+pub fn status_label(s: Status) -> &'static str {
+    match s {
+        Status::Backlog => "· BACKLOG",
+        Status::Todo => "○ TODO",
+        Status::Doing => "◐ DOING",
+        Status::Blocked => "■ BLOCKED",
+        Status::Done => "● DONE",
+        Status::Cancelled => "× CANCELLED",
+    }
+}
+
+pub const STATUSES: [Status; 6] = [
+    Status::Backlog,
+    Status::Todo,
+    Status::Doing,
+    Status::Blocked,
+    Status::Done,
+    Status::Cancelled,
+];
+
+/// Treats an empty form field as absent.
+pub fn non_empty(s: &Option<String>) -> Option<String> {
+    s.as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
 }

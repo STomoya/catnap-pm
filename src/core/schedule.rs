@@ -93,6 +93,13 @@ impl Item {
 }
 
 /// What to work on next (spec 5.5): overdue, due soon, blocked, ready, date violations and the critical path.
+/// Today's date in the user's time zone (spec 5.1a), for "overdue" and "due soon" displays.
+pub async fn user_today(store: &Store, user_id: i64) -> Result<jiff::civil::Date, Error> {
+    store
+        .read(move |c| calendar::today(&store::auth::user_timezone(c, user_id)?))
+        .await
+}
+
 pub async fn get_schedule(store: &Store, ctx: &Ctx, q: ScheduleQuery) -> Result<Schedule, Error> {
     if !(1..=MAX_HORIZON_DAYS).contains(&q.horizon_days) {
         return Err(Error::Validation(format!(

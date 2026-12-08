@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::core::Error;
 use crate::core::store::Store;
 use crate::mcp;
-use crate::web::pages::{home, login};
+use crate::web::pages::{list, login, projects, search};
 
 /// Shared state for the browser routes.
 #[derive(Clone)]
@@ -45,7 +45,13 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
         .route("/static/{*path}", get(assets::static_file))
         .route("/login", get(login::login_page).post(login::login));
     let protected = Router::new()
-        .route("/", get(home::home))
+        .route("/", get(projects::root))
+        .route("/projects", get(projects::list).post(projects::create))
+        .route("/go", get(projects::go))
+        .route("/p/{key}/list", get(list::list))
+        .route("/search", get(search::search_page))
+        .route("/ui/tasks", post(list::create))
+        .route("/ui/tasks/{key}", axum::routing::patch(list::inline_edit))
         .route("/logout", post(login::logout))
         .route("/ui/theme", post(login::set_theme))
         .fallback(not_found)
