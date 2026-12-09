@@ -501,6 +501,9 @@ pub struct TaskPatch {
     pub parent: Option<Option<TaskKey>>,
     pub start_date: Option<Option<String>>,
     pub due_date: Option<Option<String>>,
+    /// Snapshot dates the Gantt draws behind each bar; set by `set_baseline`, not exposed over MCP.
+    pub baseline_start: Option<Option<String>>,
+    pub baseline_end: Option<Option<String>>,
     pub estimate_minutes: Option<Option<i64>>,
     pub add_actual_minutes: Option<i64>,
     pub is_milestone: Option<bool>,
@@ -520,6 +523,53 @@ pub struct TaskPatch {
 pub struct TaskWrite {
     pub task: Task,
     pub changed: Vec<TaskBrief>,
+}
+
+/// Copies each open, dated task's dates into its baseline (or clears every baseline) in one transaction.
+pub async fn set_baseline(
+    store: &Store,
+    ctx: &Ctx,
+    project: &ProjectKey,
+    clear: bool,
+) -> Result<Vec<TaskBrief>, Error> {
+    let project = project.clone();
+    store
+        .write(ctx, move |tx| {
+            let p = store::projects::get_by_key(tx.conn(), project.as_str())?
+                .ok_or_else(|| Error::NotFound(format!("project {project} not found")))?;
+            let mut changed = Vec::new();
+            for row in store::tasks::project_rows(tx.conn(), p.id)? {
+                let Some((start, end)) = baseline_target(&row, clear)? else {
+                    continue;
+                };
+                if (&row.baseline_start, &row.baseline_end) == (&start, &end) {
+                    continue;
+                }
+                let patch = TaskPatch {
+                    expected_revision: Some(row.revision),
+                    baseline_start: Some(start),
+                    baseline_end: Some(end),
+                    ..TaskPatch::default()
+                };
+                let key = TaskKey::parse(&row.key)?;
+                let w = apply_update(tx, &key, ValidPatch::new(patch)?)?;
+                changed.push(TaskBrief::from(&w.task));
+            }
+            Ok(changed)
+        })
+        .await
+}
+
+type Baseline = (Option<String>, Option<String>);
+
+fn baseline_target(row: &TaskRow, clear: bool) -> Result<Option<Baseline>, Error> {
+    if clear {
+        return Ok(Some((None, None)));
+    }
+    let status = Status::parse(&row.status).map_err(|e| Error::Internal(e.to_string()))?;
+    let open = matches!(status, Status::Todo | Status::Doing | Status::Blocked);
+    let dated = row.start_date.is_some() || row.due_date.is_some();
+    Ok((open && dated).then(|| (row.start_date.clone(), row.due_date.clone())))
 }
 
 /// Applies a patch with an optional revision check, cascading archive state to subtasks.
@@ -542,6 +592,8 @@ pub(crate) struct ValidPatch {
     cascade: bool,
     start_date: Option<Option<Date>>,
     due_date: Option<Option<Date>>,
+    baseline_start: Option<Option<Date>>,
+    baseline_end: Option<Option<Date>>,
     labels_add: Vec<String>,
     labels_remove: Vec<String>,
 }
@@ -585,6 +637,8 @@ impl ValidPatch {
             cascade: true,
             start_date: patch_date("start_date", &raw.start_date)?,
             due_date: patch_date("due_date", &raw.due_date)?,
+            baseline_start: patch_date("baseline_start", &raw.baseline_start)?,
+            baseline_end: patch_date("baseline_end", &raw.baseline_end)?,
             labels_add,
             labels_remove,
             raw,
@@ -637,6 +691,8 @@ struct Fields {
     parent: Option<String>,
     start_date: Option<Date>,
     due_date: Option<Date>,
+    baseline_start: Option<Date>,
+    baseline_end: Option<Date>,
     estimate_minutes: Option<i64>,
     actual_minutes: i64,
     is_milestone: bool,
@@ -655,6 +711,8 @@ impl Fields {
             parent: t.parent.clone(),
             start_date: t.start_date,
             due_date: t.due_date,
+            baseline_start: t.baseline_start,
+            baseline_end: t.baseline_end,
             estimate_minutes: t.estimate_minutes,
             actual_minutes: t.actual_minutes,
             is_milestone: t.is_milestone,
@@ -671,6 +729,8 @@ impl Fields {
         d.field("parent", &self.parent, &new.parent);
         d.field("start_date", &self.start_date, &new.start_date);
         d.field("due_date", &self.due_date, &new.due_date);
+        d.field("baseline_start", &self.baseline_start, &new.baseline_start);
+        d.field("baseline_end", &self.baseline_end, &new.baseline_end);
         d.field(
             "estimate_minutes",
             &self.estimate_minutes,
@@ -762,6 +822,8 @@ fn merge(
     new.priority = r.priority.unwrap_or(old.priority);
     new.start_date = p.start_date.unwrap_or(old.start_date);
     new.due_date = p.due_date.unwrap_or(old.due_date);
+    new.baseline_start = p.baseline_start.unwrap_or(old.baseline_start);
+    new.baseline_end = p.baseline_end.unwrap_or(old.baseline_end);
     new.estimate_minutes = r.estimate_minutes.unwrap_or(old.estimate_minutes);
     new.actual_minutes = old
         .actual_minutes
@@ -769,6 +831,7 @@ fn merge(
         .ok_or_else(|| Error::Validation("add_actual_minutes makes the total too large".into()))?;
     new.is_milestone = r.is_milestone.unwrap_or(old.is_milestone);
     check_date_order(new.start_date, new.due_date)?;
+    check_date_order(new.baseline_start, new.baseline_end)?;
     if let Some(parent) = &r.parent {
         (new.parent_id, new.parent) = merge_parent(conn, key, id, parent.as_ref())?;
     }
@@ -862,6 +925,8 @@ fn persist(conn: &Connection, id: i64, revision: i64, f: &Fields) -> Result<(), 
             parent_id: f.parent_id,
             start_date: f.start_date.map(|d| d.to_string()),
             due_date: f.due_date.map(|d| d.to_string()),
+            baseline_start: f.baseline_start.map(|d| d.to_string()),
+            baseline_end: f.baseline_end.map(|d| d.to_string()),
             estimate_minutes: f.estimate_minutes,
             actual_minutes: f.actual_minutes,
             is_milestone: f.is_milestone,

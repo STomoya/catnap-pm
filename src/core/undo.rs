@@ -141,6 +141,8 @@ fn inverse(action: &str, diff: &Value) -> Result<TaskPatch, Error> {
             "parent" => p.parent = Some(old(v).as_str().map(TaskKey::parse).transpose()?),
             "start_date" => p.start_date = Some(old(v).as_str().map(str::to_owned)),
             "due_date" => p.due_date = Some(old(v).as_str().map(str::to_owned)),
+            "baseline_start" => p.baseline_start = Some(old(v).as_str().map(str::to_owned)),
+            "baseline_end" => p.baseline_end = Some(old(v).as_str().map(str::to_owned)),
             "estimate_minutes" => p.estimate_minutes = Some(old(v).as_i64()),
             "actual_minutes" => {
                 let (o, n) = (old(v).as_i64(), v["new"].as_i64());

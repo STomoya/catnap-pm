@@ -294,6 +294,8 @@ async fn update_task(store: &Store, ctx: &Ctx, a: UpdateTaskArgs) -> Result<Valu
         parent,
         start_date: a.start_date,
         due_date: a.due_date,
+        baseline_start: None,
+        baseline_end: None,
         estimate_minutes: a.estimate_minutes,
         add_actual_minutes: a.add_actual_minutes,
         is_milestone: a.is_milestone,
