@@ -65,10 +65,28 @@
     if (tasks && chart) chart.refresh(tasks);
   }
 
-  async function onDateChange(task, start, end) {
+  // Frappe truncates fractional columns when it turns a drop position into dates, so a Week-view drop can land a day early;
+  // round the bar's own geometry instead. Day-unit views only (Day, Week).
+  function barDates(g, id) {
+    const bar = g.get_bar(id);
+    const perPx = g.config.step / g.config.column_width;
+    const first = Math.round(bar.$bar.getX() * perPx);
+    const days = Math.max(1, Math.round(bar.$bar.getWidth() * perPx));
+    const s = g.gantt_start;
+    return [new Date(s.getFullYear(), s.getMonth(), s.getDate() + first), new Date(s.getFullYear(), s.getMonth(), s.getDate() + first + days - 1)];
+  }
+
+  async function onDateChange(task) {
     const t = byKey.get(task.id);
     if (!t) return;
     say('');
+    // Month view snaps drops to whole months, which would save dates the user never chose.
+    if (chart.config.unit !== 'day') {
+      say('Switch to Day or Week to reschedule. Nothing was saved.');
+      await reload();
+      return;
+    }
+    const [start, end] = barDates(chart, task.id);
     const res = await fetch(`/ui/gantt/${encodeURIComponent(task.id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
@@ -101,6 +119,8 @@
       view_mode: 'Day',
       holidays: {},
       readonly_progress: true,
+      // Dependents move only through the server's shift (the "Shift dependents" toggle), never on screen.
+      move_dependencies: false,
       infinite_padding: false,
       view_mode_select: false,
       popup,
