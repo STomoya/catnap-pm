@@ -23,6 +23,21 @@ pub(crate) fn insert(
     )?)
 }
 
+pub(crate) fn update(
+    conn: &Connection,
+    id: i64,
+    name: &str,
+    description: &str,
+    default_repo: Option<&str>,
+) -> Result<(), Error> {
+    conn.execute(
+        "UPDATE projects SET name = ?2, description = ?3, default_repo = ?4,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
+        params![id, name, description, default_repo],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn get_by_key(conn: &Connection, key: &str) -> Result<Option<Project>, Error> {
     let row = conn
         .query_row(&format!("{SELECT} WHERE p.key = ?1"), [key], raw_row)

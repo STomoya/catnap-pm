@@ -96,6 +96,8 @@ pub fn router_with(
         .route("/p/{key}/docs", get(docs::docs))
         .route("/p/{key}/gantt", get(gantt::gantt_page))
         .route("/p/{key}/calendar", get(calendar::calendar_page))
+        .route("/p/{key}/settings", get(projects::settings))
+        .route("/ui/projects/{key}", post(projects::save))
         .route("/today", get(today::today_page))
         .route("/ui/gantt", get(gantt::data))
         .route("/ui/gantt/{key}", axum::routing::patch(gantt::drag))

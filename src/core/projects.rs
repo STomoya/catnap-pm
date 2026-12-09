@@ -111,6 +111,60 @@ fn insert_project(tx: &mut Tx, key: &ProjectKey, input: NewProject) -> Result<Pr
         .ok_or_else(|| Error::Internal("project vanished after insert".into()))
 }
 
+/// Fields to change on a project; `None` leaves a field as it is, `default_repo: Some(None)` clears it.
+#[derive(Debug, Clone, Default)]
+pub struct ProjectPatch {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub default_repo: Option<Option<String>>,
+}
+
+/// Edits a project's name, description or default repo, recording an `update` event when something changed.
+pub async fn update_project(
+    store: &Store,
+    ctx: &Ctx,
+    key: &ProjectKey,
+    patch: ProjectPatch,
+) -> Result<Project, Error> {
+    let key = key.clone();
+    store
+        .write(ctx, move |tx| {
+            let cur = store::projects::get_by_key(tx.conn(), key.as_str())?.ok_or_else(|| {
+                Error::NotFound(format!(
+                    "project {key} not found; call list_projects to find keys"
+                ))
+            })?;
+            let next = NewProject {
+                key: cur.key.clone(),
+                name: patch.name.unwrap_or_else(|| cur.name.clone()),
+                description: Some(patch.description.unwrap_or_else(|| cur.description.clone())),
+                default_repo: patch
+                    .default_repo
+                    .unwrap_or_else(|| cur.default_repo.clone()),
+            };
+            validate_new(&next)?;
+            let description = next.description.unwrap_or_default();
+            let mut diff = Diff::default();
+            diff.field("name", &cur.name, &next.name);
+            diff.field("description", &cur.description, &description);
+            diff.field("default_repo", &cur.default_repo, &next.default_repo);
+            if diff.is_empty() {
+                return Ok(cur);
+            }
+            store::projects::update(
+                tx.conn(),
+                cur.id,
+                &next.name,
+                &description,
+                next.default_repo.as_deref(),
+            )?;
+            tx.event("project", cur.id, "update", Some(&diff), None)?;
+            store::projects::get_by_key(tx.conn(), key.as_str())?
+                .ok_or_else(|| Error::Internal("project vanished after update".into()))
+        })
+        .await
+}
+
 /// Lists projects with the given status, ordered by key.
 pub async fn list_projects(store: &Store, status: ProjectStatus) -> Result<Vec<Project>, Error> {
     store.read(move |c| store::projects::list(c, status)).await
