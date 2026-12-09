@@ -351,6 +351,25 @@ async fn closed_unmerged_pr_does_not_complete() {
 }
 
 #[tokio::test]
+async fn abandoned_pr_does_not_block_a_merged_redo() {
+    let (_d, s) = setup().await;
+    set_status(&s, "CAT-1", Status::Doing).await;
+    let on = Automation {
+        start_on_pr_open: false,
+        complete_on_merge: true,
+    };
+    apply_pr(&s, pr(10, "cat-1-first", "", "closed"), on)
+        .await
+        .unwrap();
+    assert_eq!(status(&s, "CAT-1").await, Status::Doing);
+    let a = apply_pr(&s, pr(11, "cat-1-redo", "", "merged"), on)
+        .await
+        .unwrap();
+    assert_eq!(a.status_changed, vec![key("CAT-1")]);
+    assert_eq!(status(&s, "CAT-1").await, Status::Done);
+}
+
+#[tokio::test]
 async fn automation_retries_once_then_records_conflict() {
     let conflict = || Error::Conflict {
         message: "changed".into(),

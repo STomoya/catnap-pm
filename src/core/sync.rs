@@ -366,11 +366,16 @@ fn decide(
         Trigger::Pr("merged") | Trigger::Issue("closed")
             if auto.complete_on_merge && status == Status::Doing =>
         {
-            let finished = |(kind, state): &(String, Option<String>)| match kind.as_str() {
+            // A PR closed without merging is abandoned work: it neither completes the task nor blocks a redo.
+            let settled = |(kind, state): &(String, Option<String>)| match kind.as_str() {
+                "pr" => matches!(state.as_deref(), Some("merged" | "closed")),
+                _ => state.as_deref() == Some("closed"),
+            };
+            let delivered = |(kind, state): &(String, Option<String>)| match kind.as_str() {
                 "pr" => state.as_deref() == Some("merged"),
                 _ => state.as_deref() == Some("closed"),
             };
-            (!states.is_empty() && states.iter().all(finished)).then_some(Status::Done)
+            (states.iter().all(settled) && states.iter().any(delivered)).then_some(Status::Done)
         }
         _ => None,
     }
