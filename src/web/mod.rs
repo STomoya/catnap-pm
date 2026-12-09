@@ -31,28 +31,29 @@ pub struct AppState {
     pub cfg: Arc<Config>,
     /// One global bucket for failed logins (spec 10): behind a proxy every request has the same address.
     pub login_bucket: Arc<Mutex<TokenBucket>>,
+    pub syncer: Arc<crate::github::Syncer>,
 }
 
 /// The router with GitHub off; the server uses `router_with` and a client built from the config.
 pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
-    router_with(
-        store,
-        cfg,
-        crate::github::Client::new("https://api.github.com", None)?,
-    )
+    let off = crate::github::Client::new("https://api.github.com", None)?;
+    let syncer = Arc::new(crate::github::Syncer::new(store.clone(), off, &cfg.github));
+    router_with(store, cfg, syncer)
 }
 
 pub fn router_with(
     store: Store,
     cfg: &Config,
-    github: crate::github::Client,
+    syncer: Arc<crate::github::Syncer>,
 ) -> Result<Router, Error> {
+    let github = syncer.client().clone();
     let allowed = Arc::new(cfg.server.allowed_hosts.clone());
     let per_minute = cfg.auth.login_failures_per_minute;
     let st = AppState {
         store: store.clone(),
         cfg: Arc::new(cfg.clone()),
         login_bucket: Arc::new(Mutex::new(TokenBucket::new(per_minute, per_minute))),
+        syncer,
     };
     let public = Router::new()
         .route("/healthz", get(healthz))

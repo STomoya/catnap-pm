@@ -56,7 +56,8 @@ pub async fn app_with_github(github_url: &str) -> (TempDir, Store, Router, Strin
     let store = Store::open(&cfg.db_path(), super::opts()).unwrap();
     let t = token(&store, "test", Scope::Write).await;
     let gh = catnap::github::Client::new(github_url, Some("t0k".into())).unwrap();
-    let router = catnap::web::router_with(store.clone(), &cfg, gh).unwrap();
+    let syncer = std::sync::Arc::new(catnap::github::Syncer::new(store.clone(), gh, &cfg.github));
+    let router = catnap::web::router_with(store.clone(), &cfg, syncer).unwrap();
     (dir, store, router, t)
 }
 
