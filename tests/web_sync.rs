@@ -101,3 +101,14 @@ async fn project_header_has_sync_button() {
     assert!(html.contains(r#"hx-post="/ui/sync""#), "{html}");
     assert!(html.contains(r#"name="project" value="CAT""#));
 }
+
+#[tokio::test]
+async fn htmx_shows_sync_now_wait_message() {
+    let a = app().await;
+    let au = login(&a).await;
+    let html = body(get_as(&a, "/projects", &au).await).await;
+    assert!(
+        html.contains(r#"{"code":"(409|422|429)","swap":true,"error":false}"#),
+        "429 answers must be swapped in"
+    );
+}

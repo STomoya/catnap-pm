@@ -465,3 +465,88 @@ async fn unsynced_links_respect_backoff_and_stop_on_404() {
     assert_eq!(state.as_deref(), Some("not_found"));
     let _ = s;
 }
+
+const SHA: &str = "abcdef1234567890abcdef1234567890abcdef12";
+
+#[tokio::test]
+async fn unsynced_commit_link_filled_by_background_poll() {
+    let m = GhMock::start().await;
+    let (d, _s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute(
+            "INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'commit', 'o/r', ?1)",
+            [SHA],
+        )
+        .unwrap();
+    m.on(LIST, 304, &[], "");
+    m.json(
+        &format!("/repos/o/r/commits/{SHA}"),
+        json!({"sha": SHA, "html_url": "https://github.com/o/r/commit/x", "commit": {"message": "Fix"}}),
+    );
+    sy.run_cycle(now()).await;
+    assert_eq!(
+        count(&d, "SELECT count(*) FROM links WHERE synced_at IS NULL"),
+        0
+    );
+    sy.run_cycle(later(600)).await;
+    assert_eq!(
+        m.requested(&format!("/repos/o/r/commits/{SHA}")),
+        1,
+        "synced commits are not refetched every cycle"
+    );
+}
+
+#[tokio::test]
+async fn unsynced_rate_limit_backs_off_repo() {
+    let m = GhMock::start().await;
+    let (d, s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute_batch(
+            "UPDATE projects SET default_repo = NULL;
+             INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'issue', 'o/r', '3');
+             INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'issue', 'o/r', '4');",
+        )
+        .unwrap();
+    m.on(LIST, 304, &[], "");
+    m.on(
+        "/repos/o/r/issues/3",
+        403,
+        &[("x-ratelimit-remaining", "0"), ("retry-after", "120")],
+        "{}",
+    );
+    sy.run_cycle(now()).await;
+    assert_eq!(m.requested("/repos/o/r/issues/4"), 0);
+    let c = sync::cursor(&s, "o/r").await.unwrap();
+    assert!(c.backoff_until.is_some());
+    assert!(c.last_error.unwrap().contains("rate limited"));
+}
+
+#[tokio::test]
+async fn non_default_repo_never_auto_links() {
+    let m = GhMock::start().await;
+    let (d, _s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute_batch(
+            "UPDATE projects SET default_repo = NULL;
+             INSERT INTO links (task_id, kind, repo, external_id, source, synced_at)
+               VALUES (1, 'pr', 'o/r', '5', 'branch', '2026-12-01T00:00:00.000Z');
+             INSERT INTO links (task_id, kind, repo, external_id, source, synced_at, dismissed_at)
+               VALUES (1, 'pr', 'o/r', '6', 'branch', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');",
+        )
+        .unwrap();
+    list(
+        &m,
+        vec![
+            pr_item(5, "2026-12-01T00:00:01Z"),
+            pr_item(6, "2026-12-01T00:00:02Z"),
+        ],
+        "\"e1\"",
+    );
+    pull(&m, 5, "cat-2-x", "", "\"p5\"");
+    pull(&m, 6, "cat-2-y", "", "\"p6\"");
+    let r = sy.run_cycle(now()).await;
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert_eq!(m.requested("/repos/o/r/pulls/6"), 0);
+    assert_eq!(m.requested("/repos/o/r/pulls/5/commits"), 0);
+    assert_eq!(count(&d, "SELECT count(*) FROM links"), 2);
+}

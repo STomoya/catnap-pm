@@ -85,12 +85,32 @@ async fn commit_422_is_ambiguous_and_404_not_found() {
         "/repos/o/r/commits/abcdef1",
         422,
         &[],
-        r#"{"message":"No commit found for SHA: abcdef1"}"#,
+        r#"{"message":"short SHA abcdef1 is ambiguous"}"#,
+    );
+    m.on(
+        "/repos/o/r/commits/fedcba9",
+        422,
+        &[],
+        r#"{"message":"No commit found for SHA: fedcba9"}"#,
+    );
+    m.on(
+        &format!("/repos/o/r/commits/{SHA}"),
+        422,
+        &[],
+        r#"{"message":"Unprocessable"}"#,
     );
     let c = client(&m);
     assert!(matches!(
         c.fetch("o/r", LinkKind::Commit, "abcdef1").await,
         FetchOutcome::Ambiguous
+    ));
+    assert!(matches!(
+        c.fetch("o/r", LinkKind::Commit, "fedcba9").await,
+        FetchOutcome::NotFound
+    ));
+    assert!(matches!(
+        c.fetch("o/r", LinkKind::Commit, SHA).await,
+        FetchOutcome::NotFound
     ));
     assert!(matches!(
         c.fetch("o/r", LinkKind::Pr, "99").await,

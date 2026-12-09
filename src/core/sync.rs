@@ -41,6 +41,8 @@ pub struct PrState {
     pub etag: Option<String>,
     /// `None` when the commits were not fetched, so the trailer rule is skipped.
     pub commit_messages: Option<Vec<String>>,
+    /// False outside a live project's default repo: the PR's links are mirrored and automated, never added.
+    pub auto_link: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -229,7 +231,7 @@ pub async fn apply_pr(store: &Store, pr: PrState, auto: Automation) -> Result<Ap
                 etag: p.etag.as_deref(),
             };
             mirror(tx, &rows, &m)?;
-            let linked = if rows.iter().any(|r| r.source == "manual") {
+            let linked = if !p.auto_link || rows.iter().any(|r| r.source == "manual") {
                 Vec::new()
             } else {
                 auto_link(tx, &p, &number, &m)?
@@ -424,7 +426,8 @@ pub async fn has_pr_link(store: &Store, repo: &str, number: u64) -> Result<bool,
     let repo = repo.to_string();
     store
         .read(move |c| {
-            Ok(!store::sync::item_links(c, &repo, "pr", &number.to_string())?.is_empty())
+            let rows = store::sync::item_links(c, &repo, "pr", &number.to_string())?;
+            Ok(rows.iter().any(|r| r.dismissed_at.is_none()))
         })
         .await
 }

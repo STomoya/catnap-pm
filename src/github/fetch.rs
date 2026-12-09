@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::core::links::{FetchOutcome, Fetched, GithubFetch, LinkKind};
-use crate::github::{Client, Resp};
+use crate::github::{Client, GhError, Resp};
 
 /// Spec 9: link_github asks GitHub with a short timeout and falls back to an unsynced link.
 const LINK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -11,19 +11,39 @@ const MAX_TITLE_CHARS: usize = 200;
 
 impl GithubFetch for Client {
     async fn fetch(&self, repo: &str, kind: LinkKind, reference: &str) -> FetchOutcome {
+        self.fetch_item(repo, kind, reference)
+            .await
+            .unwrap_or_else(|e| FetchOutcome::Unavailable(e.to_string()))
+    }
+}
+
+impl Client {
+    /// Like [`GithubFetch::fetch`], but keeps the GitHub error so the sync worker can back off on it.
+    pub async fn fetch_item(
+        &self,
+        repo: &str,
+        kind: LinkKind,
+        reference: &str,
+    ) -> Result<FetchOutcome, GhError> {
         let path = match kind {
             LinkKind::Issue => format!("/repos/{repo}/issues/{reference}"),
             LinkKind::Pr => format!("/repos/{repo}/pulls/{reference}"),
             LinkKind::Commit => format!("/repos/{repo}/commits/{reference}"),
         };
-        match self.get(&path, None, LINK_TIMEOUT).await {
-            Ok(Resp::Ok { body, etag, .. }) => parse(kind, reference, &body, etag),
-            Ok(Resp::NotFound) => FetchOutcome::NotFound,
-            Ok(Resp::Unprocessable(_)) if kind == LinkKind::Commit => FetchOutcome::Ambiguous,
-            Ok(Resp::Unprocessable(m)) => FetchOutcome::Unavailable(format!("GitHub refused: {m}")),
-            Ok(Resp::NotModified) => FetchOutcome::Unavailable("unexpected 304".into()),
-            Err(e) => FetchOutcome::Unavailable(e.to_string()),
-        }
+        Ok(match self.get(&path, None, LINK_TIMEOUT).await? {
+            Resp::Ok { body, etag, .. } => parse(kind, reference, &body, etag),
+            Resp::NotFound => FetchOutcome::NotFound,
+            // GitHub answers 422 both for a missing commit and for an ambiguous short SHA.
+            Resp::Unprocessable(m) if kind == LinkKind::Commit => {
+                if reference.len() == 40 || m.contains("No commit found") {
+                    FetchOutcome::NotFound
+                } else {
+                    FetchOutcome::Ambiguous
+                }
+            }
+            Resp::Unprocessable(m) => FetchOutcome::Unavailable(format!("GitHub refused: {m}")),
+            Resp::NotModified => FetchOutcome::Unavailable("unexpected 304".into()),
+        })
     }
 }
 

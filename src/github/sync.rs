@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::config;
 use crate::core::Error;
-use crate::core::links::{FetchOutcome, GithubFetch};
+use crate::core::links::FetchOutcome;
 use crate::core::store::Store;
 use crate::core::sync::{self, Automation, IssueState, PrState};
 use crate::core::types::{ProjectKey, utc_string};
@@ -251,7 +251,7 @@ impl Syncer {
             if !auto_link && !sync::has_pr_link(&self.store, repo, number).await? {
                 return Ok(());
             }
-            return self.process_pr(repo, number).await;
+            return self.process_pr(repo, number, auto_link).await;
         }
         let issue = IssueState {
             repo: repo.to_string(),
@@ -265,7 +265,7 @@ impl Syncer {
     }
 
     /// Spec 9 step 2: the PR's detail (conditional on the link's ETag) and, for the trailer rule, its commits.
-    async fn process_pr(&self, repo: &str, number: u64) -> Result<(), PollError> {
+    async fn process_pr(&self, repo: &str, number: u64, auto_link: bool) -> Result<(), PollError> {
         let etag = sync::pr_etag(&self.store, repo, number).await?;
         let path = format!("/repos/{repo}/pulls/{number}");
         let (b, etag) = match self
@@ -276,11 +276,12 @@ impl Syncer {
             Resp::Ok { body, etag, .. } => (body, etag),
             Resp::NotModified | Resp::NotFound | Resp::Unprocessable(_) => return Ok(()),
         };
-        let commit_messages = if sync::has_manual_link(&self.store, repo, number).await? {
-            None
-        } else {
-            Some(self.commit_messages(repo, number).await?)
-        };
+        let commit_messages =
+            if !auto_link || sync::has_manual_link(&self.store, repo, number).await? {
+                None
+            } else {
+                Some(self.commit_messages(repo, number).await?)
+            };
         let text = |k: &str| b[k].as_str().unwrap_or_default().to_string();
         let pr = PrState {
             repo: repo.to_string(),
@@ -292,6 +293,7 @@ impl Syncer {
             body: text("body"),
             etag,
             commit_messages,
+            auto_link,
         };
         sync::apply_pr(&self.store, pr, self.auto).await?;
         Ok(())
@@ -318,12 +320,12 @@ impl Syncer {
         include_commits: bool,
         now: Timestamp,
     ) -> Result<(), Error> {
-        let now = utc_string(now);
+        let now_s = utc_string(now);
         let mut backing_off = std::collections::HashMap::new();
         for link in sync::unsynced_links(&self.store, project, include_commits).await? {
             if !backing_off.contains_key(&link.repo) {
                 let c = sync::cursor(&self.store, &link.repo).await?;
-                let waiting = c.backoff_until.is_some_and(|b| b > now);
+                let waiting = c.backoff_until.is_some_and(|b| b > now_s);
                 backing_off.insert(link.repo.clone(), waiting);
             }
             if backing_off.get(&link.repo).copied().unwrap_or(false) {
@@ -331,12 +333,22 @@ impl Syncer {
             }
             match self
                 .client
-                .fetch(&link.repo, link.kind, &link.external_id)
+                .fetch_item(&link.repo, link.kind, &link.external_id)
                 .await
             {
-                FetchOutcome::Found(f) => sync::refresh_link(&self.store, link.id, f).await?,
-                FetchOutcome::NotFound => sync::mark_link_missing(&self.store, link.id).await?,
-                FetchOutcome::Ambiguous | FetchOutcome::Unavailable(_) => {}
+                Ok(FetchOutcome::Found(f)) => sync::refresh_link(&self.store, link.id, f).await?,
+                Ok(FetchOutcome::NotFound) => sync::mark_link_missing(&self.store, link.id).await?,
+                Ok(FetchOutcome::Ambiguous | FetchOutcome::Unavailable(_)) => {}
+                Err(e) => {
+                    let wait = match e {
+                        GhError::RateLimited { retry_after_secs } => retry_after_secs,
+                        _ => 0,
+                    };
+                    tracing::warn!(repo = %link.repo, "GitHub link refresh failed: {e}");
+                    sync::record_failure(&self.store, &link.repo, &e.to_string(), wait, now)
+                        .await?;
+                    backing_off.insert(link.repo.clone(), true);
+                }
             }
         }
         Ok(())

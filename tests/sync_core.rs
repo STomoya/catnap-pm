@@ -37,6 +37,7 @@ fn count(d: &TempDir, q: &str) -> i64 {
 
 fn pr(number: u64, branch: &str, body: &str, state: &str) -> PrState {
     PrState {
+        auto_link: true,
         repo: "o/r".into(),
         number,
         title: format!("PR {number}"),
