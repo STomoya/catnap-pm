@@ -70,6 +70,25 @@ async fn non_html_has_no_csp() {
 }
 
 #[tokio::test]
+async fn vendored_frappe_gantt_is_served() {
+    let a = app().await;
+    for (path, ty) in [
+        (
+            "/static/vendor/frappe-gantt/frappe-gantt.umd.js",
+            "text/javascript; charset=utf-8",
+        ),
+        (
+            "/static/vendor/frappe-gantt/frappe-gantt.css",
+            "text/css; charset=utf-8",
+        ),
+    ] {
+        let res = get(&a, path).await;
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+        assert_eq!(header(&res, "content-type"), ty, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn vendored_htmx_and_fonts_are_served() {
     let a = app().await;
     for (path, ty) in [
