@@ -128,3 +128,25 @@ async fn calendar_marks_today() {
     let html = page(&a, &au, "").await;
     assert_eq!(html.matches(r#"aria-current="date""#).count(), 1);
 }
+
+#[tokio::test]
+async fn calendar_starts_sunday_and_marks_weekends() {
+    let (a, au) = setup().await;
+    let html = page(&a, &au, "?month=2026-12").await;
+    let head = html.split("<thead>").nth(1).unwrap();
+    let head = &head[..head.find("</thead>").unwrap()];
+    assert!(
+        head.starts_with(r#"<tr><th class="sun">Sun</th><th>Mon</th>"#),
+        "{head}"
+    );
+    assert!(head.contains(r#"<th class="sat">Sat</th></tr>"#), "{head}");
+    let first = html.split("<td ").nth(1).unwrap();
+    assert!(first.starts_with(r#"data-date="2026-11-29""#), "{first}");
+    let sunday = html.split(r#"data-date="2026-12-06""#).nth(1).unwrap();
+    assert!(sunday[..sunday.find('>').unwrap()].contains("sun"));
+    let saturday = html.split(r#"data-date="2026-12-12""#).nth(1).unwrap();
+    assert!(saturday[..saturday.find('>').unwrap()].contains("sat"));
+    let weekday = html.split(r#"data-date="2026-12-09""#).nth(1).unwrap();
+    let weekday = &weekday[..weekday.find('>').unwrap()];
+    assert!(!weekday.contains("sun") && !weekday.contains("sat"));
+}

@@ -34,6 +34,8 @@ pub struct Day {
     pub num: i8,
     pub out: bool,
     pub today: bool,
+    /// `sun`, `sat` or empty, for the weekend colours.
+    pub weekend: &'static str,
     pub cards: Vec<Card>,
     pub more: usize,
     /// Exclusive bounds for the list link that shows every task due this day.
@@ -152,6 +154,11 @@ fn day(d: Date, first: Date, today: Date, tasks: Vec<TaskListItem>) -> Result<Da
         date: d.to_string(),
         num: d.day(),
         out: d.month() != first.month(),
+        weekend: match d.weekday() {
+            jiff::civil::Weekday::Sunday => "sun",
+            jiff::civil::Weekday::Saturday => "sat",
+            _ => "",
+        },
         today: d == today,
         cards,
         more,

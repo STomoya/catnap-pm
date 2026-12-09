@@ -18,7 +18,7 @@ pub fn days_between(a: Date, b: Date) -> i64 {
     i64::from(a.until(b).map_or(0, |s| s.get_days()))
 }
 
-/// Parses `YYYY-MM` and returns its first day plus the Monday-first weeks that cover the month.
+/// Parses `YYYY-MM` and returns its first day plus the Sunday-first weeks that cover the month.
 pub fn month_grid(month: &str) -> Result<(Date, Vec<[Date; 7]>), Error> {
     let bad = || Error::Validation("month must be YYYY-MM".into());
     if month.len() != 7 {
@@ -26,7 +26,7 @@ pub fn month_grid(month: &str) -> Result<(Date, Vec<[Date; 7]>), Error> {
     }
     let first: Date = format!("{month}-01").parse().map_err(|_| bad())?;
     let last = first.last_of_month();
-    let mut day = add_days(first, -i64::from(first.weekday().to_monday_zero_offset()))?;
+    let mut day = add_days(first, -i64::from(first.weekday().to_sunday_zero_offset()))?;
     let mut weeks = Vec::new();
     while day <= last {
         let mut week = [day; 7];
@@ -77,16 +77,16 @@ mod tests {
     }
 
     #[test]
-    fn month_grid_starts_monday_and_covers_month() {
+    fn month_grid_starts_sunday_and_covers_month() {
         let (first, weeks) = month_grid("2026-12").unwrap();
         assert_eq!(first, dt("2026-12-01"));
         assert_eq!(weeks.len(), 5);
-        assert_eq!(weeks[0][0], dt("2026-11-30"));
+        assert_eq!(weeks[0][0], dt("2026-11-29"));
         assert!(weeks.last().unwrap().contains(&dt("2026-12-31")));
         assert!(
             weeks
                 .iter()
-                .all(|w| w[0].weekday() == jiff::civil::Weekday::Monday)
+                .all(|w| w[0].weekday() == jiff::civil::Weekday::Sunday)
         );
     }
 
