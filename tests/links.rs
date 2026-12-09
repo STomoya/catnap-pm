@@ -408,3 +408,45 @@ async fn unknown_task_is_not_found() {
         Err(Error::NotFound(_))
     ));
 }
+
+#[tokio::test]
+async fn repo_names_stored_lowercase() {
+    use catnap::core::projects::{NewProject, create_project};
+    use catnap::core::sync::repos_to_poll;
+    let (_d, s) = common::store();
+    let p = create_project(
+        &s,
+        &common::me(),
+        NewProject {
+            key: "ACM".into(),
+            name: "Acme".into(),
+            description: None,
+            default_repo: Some("Acme/App".into()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(p.default_repo.as_deref(), Some("acme/app"));
+    create_task(&s, &common::me(), common::new_task("ACM", "t"))
+        .await
+        .unwrap();
+    let req = LinkRequest {
+        task: common::key("ACM-1"),
+        kind: LinkKind::Pr,
+        reference: "12".into(),
+        repo: Some("ACME/app".into()),
+    };
+    let gh = FakeGh::default();
+    gh.set(
+        "acme/app",
+        LinkKind::Pr,
+        "12",
+        found("12", "PR", Some("open"), true),
+    );
+    let out = link_github(&s, &gh, &common::me(), req).await.unwrap();
+    assert_eq!(out.link.repo, "acme/app");
+    assert_eq!(
+        repos_to_poll(&s, None).await.unwrap(),
+        vec!["acme/app".to_string()]
+    );
+}

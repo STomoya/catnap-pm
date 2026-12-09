@@ -25,6 +25,14 @@ pub(crate) fn repos_to_poll(
     Ok(rows)
 }
 
+pub(crate) fn is_default_repo(conn: &Connection, repo: &str) -> Result<bool, Error> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM projects WHERE status <> 'archived' AND default_repo = ?1)",
+        [repo],
+        |r| r.get(0),
+    )?)
+}
+
 pub(crate) fn cursor(conn: &Connection, repo: &str) -> Result<Cursor, Error> {
     let c = conn
         .query_row(

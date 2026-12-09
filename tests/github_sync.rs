@@ -381,3 +381,87 @@ async fn automation_end_to_end() {
         Status::Doing
     );
 }
+
+#[tokio::test]
+async fn unlinked_pr_outside_default_repo_not_fetched() {
+    let m = GhMock::start().await;
+    let (d, _s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute_batch(
+            "UPDATE projects SET default_repo = NULL;
+             INSERT INTO links (task_id, kind, repo, external_id, synced_at)
+               VALUES (1, 'issue', 'o/r', '1', '2026-12-01T00:00:00.000Z');",
+        )
+        .unwrap();
+    list(&m, vec![pr_item(5, "2026-12-01T00:00:01Z")], "\"e1\"");
+    pull(&m, 5, "cat-2-x", "", "\"p5\"");
+    let r = sy.run_cycle(now()).await;
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert_eq!(m.requested("/repos/o/r/pulls/5"), 0);
+    assert_eq!(count(&d, "SELECT count(*) FROM links"), 1);
+}
+
+#[tokio::test]
+async fn walk_failure_keeps_page_progress() {
+    let m = GhMock::start().await;
+    let (_d, s, sy) = setup(&m, Github::default()).await;
+    let next = format!("<{}/repositories/1/issues?page=2>; rel=\"next\"", m.url());
+    m.on(
+        LIST,
+        200,
+        &[("etag", "\"e1\""), ("link", &next)],
+        &json!([issue_item(6, "2026-12-01T00:00:01Z", "open")]).to_string(),
+    );
+    m.on("/repositories/1/issues", 500, &[], "");
+    sy.run_cycle(now()).await;
+    let c = sync::cursor(&s, "o/r").await.unwrap();
+    assert_eq!(c.failures, 1);
+    assert_eq!(c.since.as_deref(), Some("2026-12-01T00:00:01Z"));
+    assert_eq!(c.etag, None);
+}
+
+#[tokio::test]
+async fn endless_next_links_stop_at_page_cap() {
+    let m = GhMock::start().await;
+    let (_d, s, sy) = setup(&m, Github::default()).await;
+    let next = format!("<{}/repositories/1/issues?page=2>; rel=\"next\"", m.url());
+    let page = json!([issue_item(6, "2026-12-01T00:00:01Z", "open")]).to_string();
+    m.on(LIST, 200, &[("etag", "\"e1\""), ("link", &next)], &page);
+    m.on("/repositories/1/issues", 200, &[("link", &next)], &page);
+    let r = tokio::time::timeout(std::time::Duration::from_secs(20), sy.run_cycle(now()))
+        .await
+        .expect("cycle must end");
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert!(m.requested("/repositories/1/issues") < 20);
+    let c = sync::cursor(&s, "o/r").await.unwrap();
+    assert_eq!(c.since.as_deref(), Some("2026-12-01T00:00:01Z"));
+    assert_eq!(c.etag, None);
+}
+
+#[tokio::test]
+async fn unsynced_links_respect_backoff_and_stop_on_404() {
+    let m = GhMock::start().await;
+    let (d, s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute_batch(
+            "UPDATE projects SET default_repo = NULL;
+             INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'issue', 'o/r', '3');
+             INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'issue', 'o/gone', '4');
+             INSERT INTO sync_cursors (repo, failures, backoff_until) VALUES ('o/r', 1, '2099-01-01T00:00:00.000Z');",
+        )
+        .unwrap();
+    m.on("/repos/o/gone/issues?", 304, &[], "");
+    sy.run_cycle(now()).await;
+    sy.run_cycle(later(600)).await;
+    assert_eq!(m.requested("/repos/o/r/issues/3"), 0);
+    assert_eq!(m.requested("/repos/o/gone/issues/4"), 1);
+    let state: Option<String> = raw(&db_path(&d))
+        .query_row(
+            "SELECT external_state FROM links WHERE external_id = '4'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(state.as_deref(), Some("not_found"));
+    let _ = s;
+}

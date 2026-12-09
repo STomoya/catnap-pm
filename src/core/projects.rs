@@ -59,9 +59,13 @@ pub struct NewProject {
 }
 
 /// Creates a project and records a `create` event.
-pub async fn create_project(store: &Store, ctx: &Ctx, input: NewProject) -> Result<Project, Error> {
+pub async fn create_project(
+    store: &Store,
+    ctx: &Ctx,
+    mut input: NewProject,
+) -> Result<Project, Error> {
     let key = ProjectKey::parse(&input.key)?;
-    validate_new(&input)?;
+    validate_new(&mut input)?;
     store
         .write(ctx, move |tx| insert_project(tx, &key, input))
         .await
@@ -71,11 +75,11 @@ pub async fn create_project(store: &Store, ctx: &Ctx, input: NewProject) -> Resu
 pub async fn create_project_idem(
     store: &Store,
     ctx: &Ctx,
-    input: NewProject,
+    mut input: NewProject,
     idem: Idem,
 ) -> Result<Replayable<Project>, Error> {
     let key = ProjectKey::parse(&input.key)?;
-    validate_new(&input)?;
+    validate_new(&mut input)?;
     store
         .write(ctx, move |tx| {
             idempotency::run(tx, &idem, |tx| insert_project(tx, &key, input))
@@ -134,7 +138,7 @@ pub async fn update_project(
                     "project {key} not found; call list_projects to find keys"
                 ))
             })?;
-            let next = NewProject {
+            let mut next = NewProject {
                 key: cur.key.clone(),
                 name: patch.name.unwrap_or_else(|| cur.name.clone()),
                 description: Some(patch.description.unwrap_or_else(|| cur.description.clone())),
@@ -142,7 +146,7 @@ pub async fn update_project(
                     .default_repo
                     .unwrap_or_else(|| cur.default_repo.clone()),
             };
-            validate_new(&next)?;
+            validate_new(&mut next)?;
             let description = next.description.unwrap_or_default();
             let mut diff = Diff::default();
             diff.field("name", &cur.name, &next.name);
@@ -184,7 +188,7 @@ pub async fn get_project(store: &Store, key: &ProjectKey) -> Result<Project, Err
         .await
 }
 
-fn validate_new(p: &NewProject) -> Result<(), Error> {
+fn validate_new(p: &mut NewProject) -> Result<(), Error> {
     if p.name.trim().is_empty() || p.name.chars().count() > MAX_NAME_CHARS {
         return Err(Error::Validation(format!(
             "project name must be 1 to {MAX_NAME_CHARS} characters"
@@ -199,20 +203,21 @@ fn validate_new(p: &NewProject) -> Result<(), Error> {
         )));
     }
     if let Some(repo) = &p.default_repo {
-        validate_repo(repo)?;
+        p.default_repo = Some(validate_repo(repo)?);
     }
     Ok(())
 }
 
-/// Checks `owner/repo` form: two non-empty parts of `[A-Za-z0-9_.-]`.
-pub fn validate_repo(repo: &str) -> Result<(), Error> {
+/// Checks `owner/repo` form (two non-empty parts of `[A-Za-z0-9_.-]`) and returns it lowercased,
+/// because GitHub treats repo names case-insensitively and links are matched by exact text.
+pub fn validate_repo(repo: &str) -> Result<String, Error> {
     let part_ok = |s: &str| {
         !s.is_empty()
             && s.chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     };
     match repo.split_once('/') {
-        Some((owner, name)) if part_ok(owner) && part_ok(name) => Ok(()),
+        Some((owner, name)) if part_ok(owner) && part_ok(name) => Ok(repo.to_ascii_lowercase()),
         _ => Err(Error::Validation(format!(
             "invalid repo {repo:?}: use owner/repo"
         ))),

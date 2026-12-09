@@ -155,7 +155,7 @@ pub(crate) fn unsynced(
 ) -> Result<Vec<LinkRow>, Error> {
     let mut st = conn.prepare(&format!(
         "SELECT {COLS} FROM links l JOIN tasks t ON t.id = l.task_id JOIN projects p ON p.id = t.project_id
-          WHERE l.dismissed_at IS NULL AND l.kind <> 'url' AND (?1 IS NULL OR p.key = ?1)
+          WHERE l.dismissed_at IS NULL AND l.kind <> 'url' AND p.status <> 'archived' AND (?1 IS NULL OR p.key = ?1)
             AND ((l.kind IN ('issue', 'pr') AND l.synced_at IS NULL) OR (?2 AND l.kind = 'commit'))
           ORDER BY l.id"
     ))?;

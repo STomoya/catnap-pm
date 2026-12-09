@@ -412,6 +412,58 @@ pub async fn has_manual_link(store: &Store, repo: &str, number: u64) -> Result<b
         .await
 }
 
+/// Auto-linking only runs for a live project's default repo (spec 9); other repos only refresh existing links.
+pub async fn is_default_repo(store: &Store, repo: &str) -> Result<bool, Error> {
+    let repo = repo.to_string();
+    store
+        .read(move |c| store::sync::is_default_repo(c, &repo))
+        .await
+}
+
+pub async fn has_pr_link(store: &Store, repo: &str, number: u64) -> Result<bool, Error> {
+    let repo = repo.to_string();
+    store
+        .read(move |c| {
+            Ok(!store::sync::item_links(c, &repo, "pr", &number.to_string())?.is_empty())
+        })
+        .await
+}
+
+/// Keeps the high-water mark of fully processed pages after a failed or capped walk; the old ETag no longer matches.
+pub async fn save_progress(store: &Store, repo: &str, since: Option<String>) -> Result<(), Error> {
+    let repo = repo.to_string();
+    store
+        .write(&github(), move |tx| {
+            let mut c = store::sync::cursor(tx.conn(), &repo)?;
+            c.etag = None;
+            c.since = since;
+            store::sync::save_cursor(tx.conn(), &c)
+        })
+        .await
+}
+
+/// Marks a link whose item GitHub no longer has, so it stops being retried.
+pub async fn mark_link_missing(store: &Store, link_id: i64) -> Result<(), Error> {
+    store
+        .write(&github(), move |tx| {
+            let row = ldb::get(tx.conn(), link_id)?
+                .ok_or_else(|| Error::NotFound(format!("link {link_id} not found")))?;
+            let (url, title) = (
+                row.url.clone().unwrap_or_default(),
+                row.title.clone().unwrap_or_default(),
+            );
+            let etag = row.etag.clone();
+            let m = Mirror {
+                url: &url,
+                title: &title,
+                state: Some("not_found"),
+                etag: etag.as_deref(),
+            };
+            mirror(tx, &[row], &m)
+        })
+        .await
+}
+
 pub async fn pr_etag(store: &Store, repo: &str, number: u64) -> Result<Option<String>, Error> {
     let repo = repo.to_string();
     store

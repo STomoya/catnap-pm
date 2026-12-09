@@ -198,7 +198,7 @@ pub async fn link_github(
             req.task.project
         ))
     })?;
-    validate_repo(&repo)?;
+    let repo = validate_repo(&repo)?;
     let reference = normalize_ref(req.kind, &req.reference)?;
     let (external_id, fetched, reason) = match gh.fetch(&repo, req.kind, &reference).await {
         FetchOutcome::Found(f) => {

@@ -14,6 +14,8 @@ use crate::github::fetch::pr_state;
 use crate::github::{Client, GhError, Resp};
 
 const POLL_TIMEOUT: Duration = Duration::from_secs(30);
+// Bounds one repo's walk per cycle (with the lock held); the saved `since` resumes the rest next cycle.
+const MAX_PAGES: usize = 10;
 /// Spec 8: Sync now runs at most once every 10 seconds.
 const SYNC_NOW_EVERY: Duration = Duration::from_secs(10);
 
@@ -79,7 +81,7 @@ impl Syncer {
     pub async fn run_cycle(&self, now: Timestamp) -> CycleReport {
         let _one_at_a_time = self.lock.lock().await;
         let mut report = self.poll_repos(None, now).await;
-        if let Err(e) = self.refresh_unsynced(None, false).await {
+        if let Err(e) = self.refresh_unsynced(None, false, now).await {
             report.failed.push(("links".into(), e.to_string()));
         }
         report
@@ -97,7 +99,7 @@ impl Syncer {
         self.claim_manual_slot()?;
         let _one_at_a_time = self.lock.lock().await;
         let report = self.poll_repos(Some(key), now).await;
-        self.refresh_unsynced(Some(key), true)
+        self.refresh_unsynced(Some(key), true, now)
             .await
             .map_err(SyncNowError::Core)?;
         Ok(report)
@@ -155,7 +157,8 @@ impl Syncer {
         {
             return Ok(());
         }
-        match self.walk(repo, &cursor).await {
+        let mut progress = cursor.since.clone();
+        match self.walk(repo, &cursor, &mut progress).await {
             Ok(Some((etag, since))) => {
                 sync::record_success(&self.store, repo, etag, since, now).await
             }
@@ -163,6 +166,11 @@ impl Syncer {
                 sync::record_success(&self.store, repo, cursor.etag, cursor.since, now).await
             }
             Err(e) => {
+                if progress != cursor.since {
+                    sync::save_progress(&self.store, repo, progress)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
                 let (reason, wait) = match e {
                     PollError::Github(GhError::RateLimited { retry_after_secs }) => (
                         format!("rate limited for {retry_after_secs} s"),
@@ -182,11 +190,14 @@ impl Syncer {
     }
 
     /// Walks the changed-items list (spec 9 step 1); `None` means GitHub answered 304.
+    /// `progress` tracks the newest `updated_at` of fully processed pages, so a failure resumes there.
     async fn walk(
         &self,
         repo: &str,
         c: &sync::Cursor,
+        progress: &mut Option<String>,
     ) -> Result<Option<(Option<String>, Option<String>)>, PollError> {
+        let auto_link = sync::is_default_repo(&self.store, repo).await?;
         let mut url =
             format!("/repos/{repo}/issues?state=all&sort=updated&direction=asc&per_page=100");
         if let Some(since) = &c.since {
@@ -202,16 +213,22 @@ impl Syncer {
             Resp::NotFound | Resp::Unprocessable(_) => return Err(PollError::NotFound),
         };
         let mut high = c.since.clone();
+        let mut pages = 0;
         loop {
             for item in body.as_array().map(Vec::as_slice).unwrap_or_default() {
-                self.process(repo, item).await?;
+                self.process(repo, item, auto_link).await?;
                 if let Some(u) = item["updated_at"].as_str()
                     && high.as_deref().is_none_or(|h| u > h)
                 {
                     high = Some(u.to_string());
                 }
             }
+            progress.clone_from(&high);
+            pages += 1;
             let Some(n) = next.take() else { break };
+            if pages >= MAX_PAGES {
+                return Ok(Some((None, high)));
+            }
             match self.client.get(&n, None, POLL_TIMEOUT).await? {
                 Resp::Ok {
                     body: b, next: nx, ..
@@ -225,12 +242,15 @@ impl Syncer {
         Ok(Some((etag, high)))
     }
 
-    async fn process(&self, repo: &str, item: &Value) -> Result<(), PollError> {
+    async fn process(&self, repo: &str, item: &Value, auto_link: bool) -> Result<(), PollError> {
         let Some(number) = item["number"].as_u64() else {
             return Ok(());
         };
         let text = |k: &str| item[k].as_str().unwrap_or_default().to_string();
         if item.get("pull_request").is_some_and(|p| !p.is_null()) {
+            if !auto_link && !sync::has_pr_link(&self.store, repo, number).await? {
+                return Ok(());
+            }
             return self.process_pr(repo, number).await;
         }
         let issue = IssueState {
@@ -296,14 +316,27 @@ impl Syncer {
         &self,
         project: Option<&ProjectKey>,
         include_commits: bool,
+        now: Timestamp,
     ) -> Result<(), Error> {
+        let now = utc_string(now);
+        let mut backing_off = std::collections::HashMap::new();
         for link in sync::unsynced_links(&self.store, project, include_commits).await? {
-            if let FetchOutcome::Found(f) = self
+            if !backing_off.contains_key(&link.repo) {
+                let c = sync::cursor(&self.store, &link.repo).await?;
+                let waiting = c.backoff_until.is_some_and(|b| b > now);
+                backing_off.insert(link.repo.clone(), waiting);
+            }
+            if backing_off.get(&link.repo).copied().unwrap_or(false) {
+                continue;
+            }
+            match self
                 .client
                 .fetch(&link.repo, link.kind, &link.external_id)
                 .await
             {
-                sync::refresh_link(&self.store, link.id, f).await?;
+                FetchOutcome::Found(f) => sync::refresh_link(&self.store, link.id, f).await?,
+                FetchOutcome::NotFound => sync::mark_link_missing(&self.store, link.id).await?,
+                FetchOutcome::Ambiguous | FetchOutcome::Unavailable(_) => {}
             }
         }
         Ok(())
@@ -318,6 +351,7 @@ pub fn spawn_worker(syncer: Arc<Syncer>, every: Duration) {
     }
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(every);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
             let r = syncer.run_cycle(Timestamp::now()).await;
