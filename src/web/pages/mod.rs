@@ -33,7 +33,7 @@ use crate::web::session::{Session, theme};
 pub struct Chrome {
     pub csrf: String,
     pub theme: Option<&'static str>,
-    /// The active tab: `board`, `list`, `activity`, `docs`, `notes`, `clipboard`, `settings`, `search`, `projects` or empty.
+    /// The active tab: `board`, `list`, `calendar`, `gantt`, `today`, `activity`, `docs`, `notes`, `clipboard`, `settings`, `search`, `projects` or empty.
     pub nav: &'static str,
     /// The current path and query, for the theme form's way back.
     pub back: String,
