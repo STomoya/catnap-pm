@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ project }} calendar{% endblock %}
+{% block toolbar %}
+<div class="bar">
+<span class="acc">{{ project }}</span><span class="m">{{ project_name }}</span>
+<a class="btn" href="/p/{{ project }}/calendar?month={{ prev }}" aria-label="Previous month">‹</a>
+<h1>{{ title }}</h1>
+<a class="btn" href="/p/{{ project }}/calendar?month={{ next }}" aria-label="Next month">›</a>
+<a class="btn" href="/p/{{ project }}/calendar">Today</a>
+</div>
+{% endblock %}
+{% block main %}
+<main class="page calendar-page">
+{% if truncated %}<p class="warn" role="status">More than 200 tasks are due this month; only the first 200 are shown. <a href="/p/{{ project }}/list">Open the list</a></p>{% endif %}
+<table class="cal">
+<thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead>
+<tbody>
+{% for w in weeks %}<tr>
+{% for d in w %}<td data-date="{{ d.date }}" class="{% if d.out %}out{% endif %}"{% if d.today %} aria-current="date"{% endif %}>
+<div class="num">{{ d.num }}</div>
+{% for c in d.cards %}<a class="cal-card" href="/t/{{ c.key }}">{% if c.done %}<s>{{ c.key }} {{ c.title }}</s>{% else %}{{ c.key }} {{ c.title }}{% endif %}{% if c.overdue %} <span class="bad">overdue</span>{% endif %}</a>
+{% endfor %}{% if d.more > 0 %}<a class="m" href="/p/{{ project }}/list?due_after={{ d.after }}&amp;due_before={{ d.before }}">+{{ d.more }} more</a>{% endif %}
+</td>
+{% endfor %}</tr>
+{% endfor %}</tbody>
+</table>
+</main>
+{% endblock %}
