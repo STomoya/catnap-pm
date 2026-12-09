@@ -55,6 +55,8 @@ pub(crate) struct UpdateTask<'a> {
     pub parent_id: Option<i64>,
     pub start_date: Option<String>,
     pub due_date: Option<String>,
+    pub baseline_start: Option<String>,
+    pub baseline_end: Option<String>,
     pub estimate_minutes: Option<i64>,
     pub actual_minutes: i64,
     pub is_milestone: bool,
@@ -97,6 +99,15 @@ pub(crate) fn children(conn: &Connection, parent_id: i64) -> Result<Vec<TaskRow>
         "{SELECT} WHERE t.parent_id = ?1 AND t.archived_at IS NULL ORDER BY t.sort_order, t.seq"
     ))?;
     let rows = st.query_map([parent_id], row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Live tasks of one project, in key order.
+pub(crate) fn project_rows(conn: &Connection, project_id: i64) -> Result<Vec<TaskRow>, Error> {
+    let mut st = conn.prepare(&format!(
+        "{SELECT} WHERE t.project_id = ?1 AND t.archived_at IS NULL ORDER BY t.seq"
+    ))?;
+    let rows = st.query_map([project_id], row)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -163,7 +174,8 @@ pub(crate) fn update(
     Ok(conn.execute(
         "UPDATE tasks SET title = ?1, body = ?2, status = ?3, priority = ?4, parent_id = ?5,
                 start_date = ?6, due_date = ?7, estimate_minutes = ?8, actual_minutes = ?9,
-                is_milestone = ?10, archived_at = ?11, sort_order = ?14, revision = revision + 1
+                is_milestone = ?10, archived_at = ?11, sort_order = ?14,
+                baseline_start = ?15, baseline_end = ?16, revision = revision + 1
           WHERE id = ?12 AND revision = ?13",
         params![
             t.title,
@@ -179,7 +191,9 @@ pub(crate) fn update(
             t.archived_at,
             id,
             revision,
-            t.sort_order
+            t.sort_order,
+            t.baseline_start,
+            t.baseline_end
         ],
     )? == 1)
 }

@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod board;
+pub mod calendar;
 
 /// Browsers submit textarea line breaks as CRLF; stored text keeps the LF that agents write.
 pub fn from_textarea(text: &str) -> String {
@@ -7,6 +8,7 @@ pub fn from_textarea(text: &str) -> String {
 }
 pub mod clipboard;
 pub mod docs;
+pub mod gantt;
 pub mod list;
 pub mod login;
 pub mod notes;
@@ -14,6 +16,7 @@ pub mod projects;
 pub mod search;
 pub mod settings;
 pub mod task;
+pub mod today;
 
 use askama::Template;
 use axum::http::HeaderMap;
@@ -30,7 +33,7 @@ use crate::web::session::{Session, theme};
 pub struct Chrome {
     pub csrf: String,
     pub theme: Option<&'static str>,
-    /// The active tab: `board`, `list`, `activity`, `docs`, `notes`, `clipboard`, `settings`, `search`, `projects` or empty.
+    /// The active tab: `board`, `list`, `calendar`, `gantt`, `today`, `activity`, `docs`, `notes`, `clipboard`, `settings`, `search`, `projects` or empty.
     pub nav: &'static str,
     /// The current path and query, for the theme form's way back.
     pub back: String,
