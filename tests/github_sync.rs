@@ -550,3 +550,27 @@ async fn non_default_repo_never_auto_links() {
     assert_eq!(m.requested("/repos/o/r/pulls/5/commits"), 0);
     assert_eq!(count(&d, "SELECT count(*) FROM links"), 2);
 }
+
+#[tokio::test]
+async fn commit_only_repo_failure_clears_on_success() {
+    let m = GhMock::start().await;
+    let (d, s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute(
+            "INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'commit', 'o/c', ?1)",
+            [SHA],
+        )
+        .unwrap();
+    m.on(LIST, 304, &[], "");
+    let path = format!("/repos/o/c/commits/{SHA}");
+    m.on(&path, 500, &[], "");
+    sy.run_cycle(now()).await;
+    assert_eq!(sync::cursor(&s, "o/c").await.unwrap().failures, 1);
+    m.json(
+        &path,
+        json!({"sha": SHA, "html_url": "https://github.com/o/c/commit/x", "commit": {"message": "Fix"}}),
+    );
+    sy.run_cycle(later(120)).await;
+    let c = sync::cursor(&s, "o/c").await.unwrap();
+    assert_eq!((c.failures, c.backoff_until, c.last_error), (0, None, None));
+}

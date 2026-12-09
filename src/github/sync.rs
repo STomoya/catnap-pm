@@ -322,10 +322,14 @@ impl Syncer {
     ) -> Result<(), Error> {
         let now_s = utc_string(now);
         let mut backing_off = std::collections::HashMap::new();
+        let mut failing = std::collections::HashSet::new();
         for link in sync::unsynced_links(&self.store, project, include_commits).await? {
             if !backing_off.contains_key(&link.repo) {
                 let c = sync::cursor(&self.store, &link.repo).await?;
                 let waiting = c.backoff_until.is_some_and(|b| b > now_s);
+                if c.failures > 0 {
+                    failing.insert(link.repo.clone());
+                }
                 backing_off.insert(link.repo.clone(), waiting);
             }
             if backing_off.get(&link.repo).copied().unwrap_or(false) {
@@ -336,8 +340,14 @@ impl Syncer {
                 .fetch_item(&link.repo, link.kind, &link.external_id)
                 .await
             {
-                Ok(FetchOutcome::Found(f)) => sync::refresh_link(&self.store, link.id, f).await?,
-                Ok(FetchOutcome::NotFound) => sync::mark_link_missing(&self.store, link.id).await?,
+                Ok(FetchOutcome::Found(f)) => {
+                    sync::refresh_link(&self.store, link.id, f).await?;
+                    self.clear_if_failing(&mut failing, &link.repo).await?;
+                }
+                Ok(FetchOutcome::NotFound) => {
+                    sync::mark_link_missing(&self.store, link.id).await?;
+                    self.clear_if_failing(&mut failing, &link.repo).await?;
+                }
                 Ok(FetchOutcome::Ambiguous | FetchOutcome::Unavailable(_)) => {}
                 Err(e) => {
                     let wait = match e {
@@ -350,6 +360,18 @@ impl Syncer {
                     backing_off.insert(link.repo.clone(), true);
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// A repo that is only touched by link refreshes (commit links) never gets a successful poll to reset it.
+    async fn clear_if_failing(
+        &self,
+        failing: &mut std::collections::HashSet<String>,
+        repo: &str,
+    ) -> Result<(), Error> {
+        if failing.remove(repo) {
+            sync::clear_failures(&self.store, repo).await?;
         }
         Ok(())
     }

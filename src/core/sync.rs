@@ -432,6 +432,20 @@ pub async fn has_pr_link(store: &Store, repo: &str, number: u64) -> Result<bool,
         .await
 }
 
+/// Clears a repo's failure state after a link refresh succeeds, keeping its poll position.
+pub async fn clear_failures(store: &Store, repo: &str) -> Result<(), Error> {
+    let repo = repo.to_string();
+    store
+        .write(&github(), move |tx| {
+            let mut c = store::sync::cursor(tx.conn(), &repo)?;
+            c.failures = 0;
+            c.backoff_until = None;
+            c.last_error = None;
+            store::sync::save_cursor(tx.conn(), &c)
+        })
+        .await
+}
+
 /// Keeps the high-water mark of fully processed pages after a failed or capped walk; the old ETag no longer matches.
 pub async fn save_progress(store: &Store, repo: &str, since: Option<String>) -> Result<(), Error> {
     let repo = repo.to_string();
