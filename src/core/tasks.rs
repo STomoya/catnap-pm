@@ -525,6 +525,45 @@ pub struct TaskWrite {
     pub changed: Vec<TaskBrief>,
 }
 
+/// A Gantt drag: the bar's new first and last day.
+#[derive(Debug, Clone)]
+pub struct Reschedule {
+    pub revision: i64,
+    pub start: String,
+    pub end: String,
+    pub shift: bool,
+}
+
+/// A Gantt drag: moves only the dates the task already has (start from `start`, due from `end`).
+pub async fn reschedule(
+    store: &Store,
+    ctx: &Ctx,
+    key: &TaskKey,
+    r: Reschedule,
+) -> Result<TaskWrite, Error> {
+    let (start, end) = (parse_date("start", &r.start)?, parse_date("end", &r.end)?);
+    if start > end {
+        return Err(Error::Validation("start must not be after end".into()));
+    }
+    let key = key.clone();
+    store
+        .write(ctx, move |tx| {
+            let row = find_task(tx.conn(), &key)?;
+            if row.start_date.is_none() && row.due_date.is_none() {
+                return Err(Error::Validation(format!("task {key} has no dates")));
+            }
+            let patch = TaskPatch {
+                expected_revision: Some(r.revision),
+                start_date: row.start_date.is_some().then(|| Some(start.to_string())),
+                due_date: row.due_date.is_some().then(|| Some(end.to_string())),
+                shift_dependents: r.shift,
+                ..TaskPatch::default()
+            };
+            apply_update(tx, &key, ValidPatch::new(patch)?)
+        })
+        .await
+}
+
 /// Copies each open, dated task's dates into its baseline (or clears every baseline) in one transaction.
 pub async fn set_baseline(
     store: &Store,
