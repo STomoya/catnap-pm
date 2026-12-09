@@ -10,6 +10,7 @@ pub(crate) mod filters;
 pub(crate) mod fts;
 pub(crate) mod idempotency;
 pub(crate) mod labels;
+pub(crate) mod links;
 mod migrate;
 pub(crate) mod notes;
 pub(crate) mod projects;

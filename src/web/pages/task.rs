@@ -131,6 +131,7 @@ async fn render(
         subtasks,
         dependencies,
         comments,
+        ..
     } = get_task(&st.store, &key, COMMENTS, None).await?;
     let chrome = Chrome::load(
         st,

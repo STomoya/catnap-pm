@@ -78,6 +78,7 @@ pub struct TaskDetail {
     pub task: Task,
     pub subtasks: Vec<TaskBrief>,
     pub dependencies: deps::Dependencies,
+    pub links: Vec<crate::core::links::Link>,
     pub comments: Vec<Comment>,
 }
 
@@ -296,6 +297,7 @@ pub async fn get_task(
             let comments = store::comments::list(c, id, comments_limit, comments_before)?;
             Ok(TaskDetail {
                 dependencies: deps::dependencies(c, id)?,
+                links: crate::core::links::task_links(c, id)?,
                 task: load_task(c, row)?,
                 subtasks,
                 comments,

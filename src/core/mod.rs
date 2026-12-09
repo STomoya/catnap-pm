@@ -9,6 +9,7 @@ pub mod filters;
 pub mod gantt;
 pub(crate) mod graph;
 pub mod idempotency;
+pub mod links;
 pub mod notes;
 pub mod ordering;
 pub mod projects;
