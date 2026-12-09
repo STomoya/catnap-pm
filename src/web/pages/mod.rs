@@ -16,6 +16,7 @@ pub mod projects;
 pub mod search;
 pub mod settings;
 pub mod task;
+pub mod today;
 
 use askama::Template;
 use axum::http::HeaderMap;

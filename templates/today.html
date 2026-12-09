@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Today{% endblock %}
+{% block toolbar %}
+<div class="bar">
+<h1>Today is {{ today }} ({{ timezone }})</h1>
+<span class="grow"></span>
+<form method="get" action="/today" class="row"><label for="today-project">Project</label>
+<select id="today-project" name="project"><option value="">All projects</option>{% for p in chrome.projects %}<option value="{{ p }}"{% if project.as_deref() == Some(p.as_str()) %} selected{% endif %}>{{ p }}</option>{% endfor %}</select>
+<button class="btn">Show</button></form>
+</div>
+{% endblock %}
+{% block main %}
+<main class="page today-page">
+{% for sec in sections %}<section id="{{ sec.id }}" class="stack">
+<h2>{{ sec.title }} <span class="m">{% if sec.total > sec.rows.len() %}showing {{ sec.rows.len() }} of {{ sec.total }}{% else %}{{ sec.total }}{% endif %}</span></h2>
+{% if sec.rows.is_empty() %}<p class="m">Nothing here.</p>{% else %}
+<div class="tbl-wrap"><table class="tb"><tbody>
+{% for t in sec.rows %}<tr><td><a class="key" href="/t/{{ t.key }}">{{ t.key }}</a></td><td>{{ t.status_label }}</td><td>P{{ t.priority }}</td><td class="wrap">{{ t.title }}</td><td>{{ t.due }}{% if t.overdue %} <span class="bad">overdue</span>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div>
+{% endif %}
+</section>
+{% endfor %}
+</main>
+{% endblock %}

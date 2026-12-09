@@ -21,7 +21,7 @@ use crate::core::store::Store;
 use crate::mcp;
 use crate::web::pages::{
     activity, board, calendar, clipboard, docs, gantt, list, login, notes, projects, search,
-    settings, task,
+    settings, task, today,
 };
 
 /// Shared state for the browser routes.
@@ -82,6 +82,7 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
         .route("/p/{key}/docs", get(docs::docs))
         .route("/p/{key}/gantt", get(gantt::gantt_page))
         .route("/p/{key}/calendar", get(calendar::calendar_page))
+        .route("/today", get(today::today_page))
         .route("/ui/gantt", get(gantt::data))
         .route("/ui/gantt/{key}", axum::routing::patch(gantt::drag))
         .route("/ui/gantt/baseline", post(gantt::baseline))
