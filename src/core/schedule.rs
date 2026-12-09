@@ -183,6 +183,14 @@ fn build(c: &Connection, user_id: i64, q: &ScheduleQuery) -> Result<Schedule, Er
     })
 }
 
+/// Every date-rule violation among one project's open tasks, uncapped.
+pub(crate) fn project_violations(c: &Connection, project_id: i64) -> Result<Vec<Violation>, Error> {
+    violations(
+        &load_items(c, Some(project_id))?,
+        &store::schedule::edges(c)?,
+    )
+}
+
 fn none_last(a: Option<Date>, b: Option<Date>) -> Ordering {
     match (a, b) {
         (Some(x), Some(y)) => x.cmp(&y),

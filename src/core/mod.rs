@@ -6,6 +6,7 @@ pub mod documents;
 pub mod error;
 pub mod events;
 pub mod filters;
+pub mod gantt;
 pub(crate) mod graph;
 pub mod idempotency;
 pub mod notes;
