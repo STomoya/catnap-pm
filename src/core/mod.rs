@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod autolink;
 pub mod calendar;
 pub(crate) mod critical_path;
 pub mod deps;
