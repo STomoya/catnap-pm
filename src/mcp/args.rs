@@ -103,6 +103,16 @@ pub struct CreateProjectArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct LinkGithubArgs {
+    pub task: String,
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub repo: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GetTaskArgs {
     pub task: String,
     #[serde(default = "ten")]

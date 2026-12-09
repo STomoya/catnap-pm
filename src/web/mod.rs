@@ -33,7 +33,20 @@ pub struct AppState {
     pub login_bucket: Arc<Mutex<TokenBucket>>,
 }
 
+/// The router with GitHub off; the server uses `router_with` and a client built from the config.
 pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
+    router_with(
+        store,
+        cfg,
+        crate::github::Client::new("https://api.github.com", None)?,
+    )
+}
+
+pub fn router_with(
+    store: Store,
+    cfg: &Config,
+    github: crate::github::Client,
+) -> Result<Router, Error> {
     let allowed = Arc::new(cfg.server.allowed_hosts.clone());
     let per_minute = cfg.auth.login_failures_per_minute;
     let st = AppState {
@@ -106,7 +119,7 @@ pub fn router(store: Store, cfg: &Config) -> Result<Router, Error> {
     Ok(public
         .merge(protected)
         .with_state(st)
-        .nest_service("/mcp", mcp::service(store, cfg)?)
+        .nest_service("/mcp", mcp::service(store, cfg, github)?)
         .layer(from_fn(headers::security_headers))
         .layer(from_fn(headers::request_log))
         .layer(from_fn_with_state(allowed, host::check_host)))

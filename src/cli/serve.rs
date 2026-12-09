@@ -20,7 +20,8 @@ pub async fn run(cfg: &Config) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("binding {}", cfg.server.bind))?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    axum::serve(listener, web::router(store, cfg)?)
+    let github = crate::github::Client::from_env(&cfg.github)?;
+    axum::serve(listener, web::router_with(store, cfg, github)?)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())

@@ -20,6 +20,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "delete_document",
     "get_schedule",
     "search",
+    "link_github",
 ];
 
 const TOOLS_JSON: &str = include_str!("../../mcp-tools.json");
