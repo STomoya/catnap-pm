@@ -148,3 +148,9 @@ table.tb { border-collapse: collapse; width: 100%; }
 .code-edit { font-family: inherit; min-height: 24em; }
 .feed .ev { align-items: baseline; flex-wrap: wrap; }
 dialog.dialog::backdrop { background: rgb(0 0 0 / 50%); }
+
+/* Gantt (Frappe Gantt): violated bars in the danger colour, baselines as a thin strip under each bar */
+.gantt-page #gantt { border: 1px solid var(--line); overflow: auto; }
+.gantt-page .bar-wrapper.violated .bar { fill: var(--danger); }
+.gantt-page rect.baseline { fill: var(--muted); opacity: .7; pointer-events: none; }
+.violations { margin: 0; padding-left: 0; list-style: none; }

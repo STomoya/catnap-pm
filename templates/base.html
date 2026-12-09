@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/vendor/htmx/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
+{% block head %}{% endblock %}
 </head>
 <body hx-headers='{"X-CSRF-Token": "{{ chrome.csrf }}"}' data-csrf="{{ chrome.csrf }}" data-nav="{{ chrome.nav }}">
 <header class="top">

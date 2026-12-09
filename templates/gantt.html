@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ project }} gantt{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/vendor/frappe-gantt/frappe-gantt.css">
+<script src="/static/vendor/frappe-gantt/frappe-gantt.umd.js" defer></script>
+<script src="/static/gantt.js" defer></script>
+{% endblock %}
+{% block toolbar %}
+<div class="bar">
+<span class="acc">{{ project }}</span><span class="m">{{ project_name }}</span>
+<span class="m">today {{ g.today }} ({{ g.timezone }})</span>
+<span class="grow"></span>
+<span class="row" role="group" aria-label="Zoom"><button class="btn" type="button" data-view="Day">Day</button><button class="btn" type="button" data-view="Week">Week</button><button class="btn" type="button" data-view="Month">Month</button></span>
+<label class="row"><input type="checkbox" id="gantt-shift" checked> Shift dependents</label>
+<form method="post" action="/ui/gantt/baseline"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="project" value="{{ project }}"><button class="btn" name="action" value="set">Set baseline</button></form>
+<form method="post" action="/ui/gantt/baseline"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="project" value="{{ project }}"><button class="btn" name="action" value="clear">Clear baseline</button></form>
+</div>
+{% endblock %}
+{% block main %}
+<main class="page gantt-page">
+<p id="gantt-msg" class="bad" role="status"></p>
+{% if g.tasks.is_empty() %}
+<p class="m">No dated tasks yet. Give tasks a start or due date to see them here.</p>
+{% else %}
+<div id="gantt" data-project="{{ project }}"></div>
+{% endif %}
+{% if g.undated > 0 %}<p class="m">{{ g.undated }} task{% if g.undated != 1 %}s{% endif %} without dates are not shown. <a href="/p/{{ project }}/list">Open the list</a></p>{% endif %}
+{% if !g.violations.is_empty() %}
+<h2>Date rule violations</h2>
+<ul class="violations">
+{% for v in g.violations %}<li><span class="bad">✕</span> <a href="/t/{{ v.task }}">{{ v.task }}</a> {{ v.field }} {{ v.actual }}, needs ≥ {{ v.required }} (after <a href="/t/{{ v.depends_on }}">{{ v.depends_on }}</a>, {{ v.dep_type.as_str() }}{% if v.lag_days != 0 %}, lag {{ v.lag_days }}{% endif %})</li>
+{% endfor %}</ul>
+{% endif %}
+</main>
+{% endblock %}
+{% block keys %}<span>drag a bar to reschedule</span>{% endblock %}
