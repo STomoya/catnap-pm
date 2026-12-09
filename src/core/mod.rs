@@ -20,6 +20,7 @@ pub mod secrets;
 pub mod sessions;
 pub(crate) mod shift;
 pub mod store;
+pub mod sync;
 pub mod task_list;
 pub mod tasks;
 pub mod types;

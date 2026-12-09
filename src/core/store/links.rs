@@ -130,3 +130,52 @@ pub(crate) fn dismiss(conn: &Connection, id: i64) -> Result<String, Error> {
         |r| r.get(0),
     )?)
 }
+
+pub(crate) fn by_item(
+    conn: &Connection,
+    repo: &str,
+    kind: &str,
+    external_id: &str,
+) -> Result<Vec<LinkRow>, Error> {
+    let mut st = conn.prepare(&format!(
+        "SELECT {COLS} FROM links l WHERE l.provider = 'github' AND l.repo = ?1 AND l.kind = ?2
+           AND l.external_id = ?3 ORDER BY l.id"
+    ))?;
+    let rows = st
+        .query_map(params![repo, kind, external_id], row)?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
+/// Visible issue/PR links (and commit links when asked) that have never been fetched, or every commit link.
+pub(crate) fn unsynced(
+    conn: &Connection,
+    project: Option<&str>,
+    include_commits: bool,
+) -> Result<Vec<LinkRow>, Error> {
+    let mut st = conn.prepare(&format!(
+        "SELECT {COLS} FROM links l JOIN tasks t ON t.id = l.task_id JOIN projects p ON p.id = t.project_id
+          WHERE l.dismissed_at IS NULL AND l.kind <> 'url' AND (?1 IS NULL OR p.key = ?1)
+            AND ((l.kind IN ('issue', 'pr') AND l.synced_at IS NULL) OR (?2 AND l.kind = 'commit'))
+          ORDER BY l.id"
+    ))?;
+    let rows = st
+        .query_map(params![project, include_commits], row)?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
+/// States of a task's visible issue/PR links, for the auto-complete rule.
+pub(crate) fn states_of_task(
+    conn: &Connection,
+    task_id: i64,
+) -> Result<Vec<(String, Option<String>)>, Error> {
+    let mut st = conn.prepare(
+        "SELECT kind, external_state FROM links
+          WHERE task_id = ?1 AND dismissed_at IS NULL AND kind IN ('issue', 'pr')",
+    )?;
+    let rows = st
+        .query_map([task_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}

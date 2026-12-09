@@ -17,6 +17,7 @@ pub(crate) mod projects;
 pub(crate) mod schedule;
 pub(crate) mod search;
 pub(crate) mod sessions;
+pub(crate) mod sync;
 pub(crate) mod tasks;
 
 use std::fs::{DirBuilder, OpenOptions};
