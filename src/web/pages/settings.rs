@@ -22,6 +22,8 @@ struct SettingsPage {
     tokens: Vec<TokenInfo>,
     minted: Option<NewToken>,
     error: Option<String>,
+    github_on: bool,
+    cursors: Vec<crate::core::sync::Cursor>,
 }
 
 async fn render(
@@ -37,6 +39,8 @@ async fn render(
         tokens: list_tokens(&st.store, s.user_id).await?,
         minted,
         error,
+        github_on: st.syncer.client().enabled(),
+        cursors: crate::core::sync::cursors(&st.store).await?,
     })
 }
 

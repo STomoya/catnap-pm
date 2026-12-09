@@ -168,3 +168,7 @@ dialog.dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .cal td[aria-current="date"] .num { color: var(--accent); font-weight: 700; }
 .cal-card { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); text-decoration: none; }
 .cal-card:hover { color: var(--accent); }
+
+/* GitHub link states on the task page. */
+.chip.lk-merged { color: var(--accent); }
+.chip.lk-closed { color: var(--muted); }
