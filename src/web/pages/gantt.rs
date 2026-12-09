@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::Error;
 use crate::core::gantt::{Gantt, gantt};
 use crate::core::projects::get_project;
+use crate::core::schedule::Violation;
 use crate::core::tasks::{Reschedule, reschedule, set_baseline};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::web::AppState;
@@ -83,6 +84,8 @@ struct Bar {
 struct GanttJson {
     today: String,
     tasks: Vec<Bar>,
+    /// Redrawn after each drag so the text list matches the red bars.
+    violations: Vec<Violation>,
 }
 
 /// Gantt data for `gantt.js` (spec 8: `GET /ui/gantt?project=`).
@@ -98,6 +101,7 @@ pub async fn data(
     match run.await {
         Ok(g) => Json(GanttJson {
             today: g.today.to_string(),
+            violations: g.violations,
             tasks: g
                 .tasks
                 .into_iter()

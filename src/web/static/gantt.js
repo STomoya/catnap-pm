@@ -10,19 +10,49 @@
   const DAY = 86400000;
   let byKey = new Map();
   let chart = null;
+  let moved = null;
 
   const say = (text) => { if (msg) msg.textContent = text; };
   const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const local = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 
+  const nextDay = (s) => { const d = local(s); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); };
+
   // Frappe puts `name` into innerHTML; the server sends it already escaped as name_html.
-  const toFrappe = (t) => ({ id: t.id, name: t.name_html, start: t.start, end: t.end, progress: t.progress, dependencies: t.dependencies, custom_class: t.custom_class });
+  // Its bars re-read start/end with `new Date(...)`, which takes a date string as UTC midnight and the end as exclusive,
+  // so pass local Date objects and the day after the last day.
+  const toFrappe = (t) => ({ id: t.id, name: t.name_html, start: local(t.start), end: nextDay(t.end), progress: t.progress, dependencies: t.dependencies, custom_class: t.custom_class });
+
+  function link(key) {
+    const a = document.createElement('a');
+    a.href = `/t/${encodeURIComponent(key)}`;
+    a.textContent = key;
+    return a;
+  }
+
+  // The same text the server renders in templates/gantt.html, rebuilt after a drag.
+  function renderViolations(list) {
+    const box = document.getElementById('gantt-violations');
+    const ul = box && box.querySelector('ul.violations');
+    if (!ul) return;
+    ul.replaceChildren(...list.map((v) => {
+      const li = document.createElement('li');
+      const mark = document.createElement('span');
+      mark.className = 'bad';
+      mark.textContent = '✕';
+      const lag = v.lag_days ? `, lag ${v.lag_days}` : '';
+      li.append(mark, ' ', link(v.task), ` ${v.field} ${v.actual}, needs ≥ ${v.required} (after `, link(v.depends_on), `, ${v.type}${lag})`);
+      return li;
+    }));
+    box.hidden = list.length === 0;
+  }
 
   async function load() {
     const res = await fetch(`/ui/gantt?project=${encodeURIComponent(project)}`, { headers: { Accept: 'application/json' } });
     if (!res.ok) { say(`Could not load the chart (${res.status}).`); return null; }
     const data = await res.json();
     byKey = new Map(data.tasks.map((t) => [t.id, t]));
+    renderViolations(data.violations || []);
     return data.tasks.map(toFrappe);
   }
 
@@ -76,8 +106,20 @@
     return [new Date(s.getFullYear(), s.getMonth(), s.getDate() + first), new Date(s.getFullYear(), s.getMonth(), s.getDate() + first + days - 1)];
   }
 
-  async function onDateChange(task) {
-    const t = byKey.get(task.id);
+  // Frappe fires date changes on every mouse move of a drag; remember the bar and save once, on release.
+  function onDateChange(task) {
+    moved = task.id;
+  }
+
+  document.addEventListener('mouseup', () => {
+    if (!moved) return;
+    const id = moved;
+    moved = null;
+    setTimeout(() => save(id), 0);
+  });
+
+  async function save(id) {
+    const t = byKey.get(id);
     if (!t) return;
     say('');
     // Month view snaps drops to whole months, which would save dates the user never chose.
@@ -86,8 +128,8 @@
       await reload();
       return;
     }
-    const [start, end] = barDates(chart, task.id);
-    const res = await fetch(`/ui/gantt/${encodeURIComponent(task.id)}`, {
+    const [start, end] = barDates(chart, id);
+    const res = await fetch(`/ui/gantt/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
       body: JSON.stringify({ revision: t.revision, start: ymd(start), end: ymd(end), shift: !!(shift && shift.checked) }),

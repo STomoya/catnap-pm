@@ -25,12 +25,12 @@
 <div id="gantt" data-project="{{ project }}"></div>
 {% endif %}
 {% if g.undated > 0 %}<p class="m">{{ g.undated }} task{% if g.undated != 1 %}s{% endif %} without dates are not shown. <a href="/p/{{ project }}/list">Open the list</a></p>{% endif %}
-{% if !g.violations.is_empty() %}
+<section id="gantt-violations"{% if g.violations.is_empty() %} hidden{% endif %}>
 <h2>Date rule violations</h2>
 <ul class="violations">
 {% for v in g.violations %}<li><span class="bad">✕</span> <a href="/t/{{ v.task }}">{{ v.task }}</a> {{ v.field }} {{ v.actual }}, needs ≥ {{ v.required }} (after <a href="/t/{{ v.depends_on }}">{{ v.depends_on }}</a>, {{ v.dep_type.as_str() }}{% if v.lag_days != 0 %}, lag {{ v.lag_days }}{% endif %})</li>
 {% endfor %}</ul>
-{% endif %}
+</section>
 </main>
 {% endblock %}
 {% block keys %}<span>drag a bar to reschedule</span>{% endblock %}

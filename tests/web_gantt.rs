@@ -235,3 +235,18 @@ async fn gantt_requires_login() {
     let res = get(&a, "/p/CAT/gantt").await;
     assert_ne!(res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn gantt_json_includes_violations() {
+    let (a, au) = setup().await;
+    let (t1, t2) = violated_pair(&a).await;
+    let v = json_of(get_as(&a, "/ui/gantt?project=CAT", &au).await).await;
+    let list = v["violations"].as_array().expect("violations array");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["task"], t2.key.as_str());
+    assert_eq!(list[0]["depends_on"], t1.key.as_str());
+    assert_eq!(list[0]["field"], "start_date");
+    assert_eq!(list[0]["actual"], "2026-12-05");
+    assert_eq!(list[0]["required"], "2026-12-11");
+    assert_eq!(list[0]["type"], "finish_to_start");
+}
