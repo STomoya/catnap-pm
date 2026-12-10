@@ -3,5 +3,5 @@ pub mod client;
 pub mod fetch;
 pub mod sync;
 
-pub use client::{Client, GhError, Resp};
+pub use client::{Client, GhError, Resp, token_from};
 pub use sync::{CycleReport, SyncNowError, Syncer, spawn_worker};

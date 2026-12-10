@@ -1,0 +1,5 @@
+dbs:
+  - path: /data/catnap.db
+    replicas:
+      - type: file
+        path: /replica/catnap

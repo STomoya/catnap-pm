@@ -3,6 +3,7 @@ pub mod owner;
 pub mod seed;
 pub mod serve;
 pub mod service;
+pub mod tls;
 
 use std::io::Write;
 use std::path::PathBuf;

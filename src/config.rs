@@ -236,6 +236,9 @@ fn validate(cfg: &mut Config, allow_any_interface: bool) -> anyhow::Result<()> {
             "refusing to bind {addr} (all interfaces); bind the VPN or loopback address, or pass --allow-any-interface"
         );
     }
+    if cfg.server.tls_cert.is_some() != cfg.server.tls_key.is_some() {
+        bail!("set both tls_cert and tls_key in [server] to serve HTTPS, or neither");
+    }
     if cfg.server.timezone != "system" && jiff::tz::TimeZone::get(&cfg.server.timezone).is_err() {
         bail!(
             "unknown time zone {:?}; use an IANA name such as Asia/Tokyo, or \"system\"",
@@ -362,6 +365,17 @@ mod tests {
             ("CATNAP_ALLOW_ANY_INTERFACE", "1"),
         ]);
         assert!(load(None, &env, false).is_ok());
+    }
+
+    #[test]
+    fn tls_requires_both_files() {
+        for (k, v) in [("tls_cert", "/c.pem"), ("tls_key", "/k.pem")] {
+            let f = file(&format!("[server]\n{k} = \"{v}\"\n"));
+            let e = load(Some(f.path()), &env_from(&[]), false)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("tls_cert and tls_key"), "{e}");
+        }
     }
 
     #[test]

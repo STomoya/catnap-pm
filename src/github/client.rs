@@ -57,6 +57,23 @@ impl fmt::Display for GhError {
     }
 }
 
+/// The token from `<var>`, else from the file named by `<var>_FILE` (Docker secrets); a trailing newline is dropped.
+pub fn token_from(
+    var: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<String>, Error> {
+    if let Some(t) = env(var) {
+        return Ok(Some(t));
+    }
+    let file_var = format!("{var}_FILE");
+    let Some(path) = env(&file_var) else {
+        return Ok(None);
+    };
+    let t = std::fs::read_to_string(&path)
+        .map_err(|e| Error::Internal(format!("reading {file_var} ({path}): {e}")))?;
+    Ok(Some(t.trim_end_matches(['\n', '\r']).to_string()))
+}
+
 impl Client {
     pub fn new(base: &str, token: Option<String>) -> Result<Client, Error> {
         // ring is required by the spec (aws-lc's license is not on the allowlist); rustls deprecates it only
@@ -75,7 +92,7 @@ impl Client {
     }
 
     pub fn from_env(cfg: &crate::config::Github) -> Result<Client, Error> {
-        Client::new(API, std::env::var(&cfg.token_env).ok())
+        Client::new(API, token_from(&cfg.token_env, &|k| std::env::var(k).ok())?)
     }
 
     pub fn enabled(&self) -> bool {

@@ -1,0 +1,12 @@
+# Allowlist: only what `cargo build` and the final image read, so edits elsewhere (compose.yaml, README,
+# Makefile, docs) keep the build layer cached. Add new top-level inputs of the build here.
+*
+!Cargo.toml
+!Cargo.lock
+!src/
+!templates/
+!migrations/
+!branding/
+!mcp-tools.json
+!THIRD_PARTY.md
+!LICENSE

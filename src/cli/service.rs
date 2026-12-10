@@ -33,7 +33,9 @@ pub fn uninstall() -> anyhow::Result<()> {
 // A LaunchAgent belongs to the logged-in user; running it as root would create root-owned data.
 fn macos_home() -> anyhow::Result<PathBuf> {
     if !cfg!(target_os = "macos") {
-        bail!("service install is macOS only; on Linux use the systemd unit (see README)");
+        bail!(
+            "service install is macOS only; on Linux use packaging/systemd/catnap.service (see README)"
+        );
     }
     if rustix::process::geteuid().is_root() {
         bail!("run `catnap service` as your own user, not root");

@@ -1,7 +1,7 @@
 use anyhow::Context;
 use tokio::net::TcpListener;
 
-use crate::cli::open_opts;
+use crate::cli::{open_opts, tls};
 use crate::config::Config;
 use crate::core::store::Store;
 use crate::core::{auth, idempotency, sessions};
@@ -16,10 +16,15 @@ pub async fn run(cfg: &Config) -> anyhow::Result<()> {
         auth::bootstrap_password(&store, phc).await?;
     }
     spawn_purges(store.clone());
+    let tls = match (&cfg.server.tls_cert, &cfg.server.tls_key) {
+        (Some(cert), Some(key)) => Some(tls::server_config(cert, key)?),
+        _ => None,
+    };
     let listener = TcpListener::bind(&cfg.server.bind)
         .await
         .with_context(|| format!("binding {}", cfg.server.bind))?;
-    tracing::info!("listening on {}", listener.local_addr()?);
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    tracing::info!("listening on {scheme}://{}", listener.local_addr()?);
     let github = crate::github::Client::from_env(&cfg.github)?;
     let syncer = std::sync::Arc::new(crate::github::Syncer::new(
         store.clone(),
@@ -29,9 +34,15 @@ pub async fn run(cfg: &Config) -> anyhow::Result<()> {
     let every =
         std::time::Duration::from_secs(60 * u64::from(cfg.github.poll_interval_minutes.max(1)));
     crate::github::spawn_worker(syncer.clone(), every);
-    axum::serve(listener, web::router_with(store, cfg, syncer)?)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let app = web::router_with(store, cfg, syncer)?;
+    match tls {
+        Some(tls) => tls::serve(listener, app, tls, shutdown_signal()).await?,
+        None => {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?;
+        }
+    }
     Ok(())
 }
 
