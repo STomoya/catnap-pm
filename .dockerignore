@@ -1,0 +1,8 @@
+target/
+dev-data/
+local/
+docs/
+.git/
+.superpowers/
+*.db
+*.db-*

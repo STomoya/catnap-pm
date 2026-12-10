@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help run build fmt lint test deny footprint check licenses clean
+.PHONY: help run build fmt lint test deny footprint check licenses docker up down logs clean
 
 help: ## Print all targets and descriptions
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -35,6 +35,24 @@ check: ## lint, test, deny, footprint (the gate before merging to main)
 
 licenses: ## Regenerate the crate section of THIRD_PARTY.md (needs cargo-about)
 	scripts/licenses.sh
+
+DOCKER_CHECK = @command -v docker >/dev/null || { echo "docker not found; install Docker Engine or Docker Desktop"; exit 1; }
+
+docker: ## docker build -t catnap:local . for the host architecture
+	$(DOCKER_CHECK)
+	docker build -t catnap:local .
+
+up: ## docker compose up --build -d
+	$(DOCKER_CHECK)
+	docker compose up --build -d
+
+down: ## docker compose down (the data volume is kept)
+	$(DOCKER_CHECK)
+	docker compose down
+
+logs: ## docker compose logs -f catnap
+	$(DOCKER_CHECK)
+	docker compose logs -f catnap
 
 clean: ## cargo clean and remove ./dev-data
 	cargo clean

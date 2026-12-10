@@ -1,0 +1,48 @@
+# Local single-architecture deployment (spec 12.3). Start with `make up`, stop with `make down`.
+services:
+  catnap:
+    build: .
+    image: catnap:local
+    # Publish on loopback or the host's VPN address only, for example "10.8.0.2:8787:8787".
+    # Never use a bare "8787:8787": that publishes on every interface.
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      # The image has no zone database of its own; "system" would mean UTC.
+      CATNAP_TIMEZONE: Asia/Tokyo
+      # CATNAP_PUBLIC_URL: https://catnap.example.ts.net
+      # CATNAP_ALLOWED_HOSTS: catnap.example.ts.net
+      # CATNAP_GITHUB_TOKEN_FILE: /run/secrets/github_token
+    # secrets:
+    #   - github_token
+    volumes:
+      - catnap-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # Optional continuous backup: `docker compose --profile litestream up -d`.
+  litestream:
+    profiles: [litestream]
+    image: litestream/litestream:0.3.13
+    user: "10001:10001"
+    command: replicate
+    volumes:
+      - catnap-data:/data
+      - catnap-replica:/replica
+      - ./litestream.yml:/etc/litestream.yml:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+    depends_on: [catnap]
+
+volumes:
+  catnap-data:
+  catnap-replica:
+
+# secrets:
+#   github_token:
+#     file: ./github_token.txt
