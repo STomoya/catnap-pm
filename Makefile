@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help run build fmt lint test deny footprint check clean
+.PHONY: help run build fmt lint test deny footprint check licenses clean
 
 help: ## Print all targets and descriptions
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -32,6 +32,9 @@ check: ## lint, test, deny, footprint (the gate before merging to main)
 	$(MAKE) test
 	$(MAKE) deny
 	$(MAKE) footprint
+
+licenses: ## Regenerate the crate section of THIRD_PARTY.md (needs cargo-about)
+	scripts/licenses.sh
 
 clean: ## cargo clean and remove ./dev-data
 	cargo clean
