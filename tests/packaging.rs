@@ -57,3 +57,73 @@ fn compose_replica_volume_owned_by_litestream_user() {
     assert!(c.contains("chown 10001:10001 /replica"), "no replica chown");
     assert!(c.contains("condition: service_completed_successfully"));
 }
+
+fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for e in fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            rs_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+// The .dockerignore is an allowlist; a file embedded at compile time but not listed breaks `make docker`.
+#[test]
+fn dockerignore_allows_every_build_input() {
+    let ignore = fs::read_to_string(".dockerignore").unwrap();
+    let allowed = |top: &str| {
+        ignore
+            .lines()
+            .any(|l| l == format!("!{top}") || l == format!("!{top}/"))
+    };
+    let mut tops = vec![
+        "Cargo.toml".to_string(),
+        "Cargo.lock".into(),
+        "src".into(),
+        "templates".into(),
+        "LICENSE".into(),
+        "THIRD_PARTY.md".into(),
+    ];
+    let root = std::env::current_dir().unwrap();
+    let mut files = Vec::new();
+    rs_files(std::path::Path::new("src"), &mut files);
+    for f in files {
+        let text = fs::read_to_string(&f).unwrap();
+        for (i, _) in text.match_indices("include_") {
+            let rest = &text[i..];
+            let Some(open) = rest.find("!(\"") else {
+                continue;
+            };
+            if !(rest.starts_with("include_str!") || rest.starts_with("include_bytes!")) {
+                continue;
+            }
+            let path = &rest[open + 3..];
+            let path = &path[..path.find('"').unwrap()];
+            let abs = std::path::absolute(root.join(f.parent().unwrap()).join(path)).unwrap();
+            let mut norm = std::path::PathBuf::new();
+            for c in abs.components() {
+                match c {
+                    std::path::Component::ParentDir => {
+                        norm.pop();
+                    }
+                    c => norm.push(c),
+                }
+            }
+            let rel = norm.strip_prefix(&root).unwrap();
+            tops.push(
+                rel.components()
+                    .next()
+                    .unwrap()
+                    .as_os_str()
+                    .to_str()
+                    .unwrap()
+                    .to_string(),
+            );
+        }
+    }
+    for top in tops {
+        assert!(allowed(&top), ".dockerignore does not allow {top}");
+    }
+}
