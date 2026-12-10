@@ -1,3 +1,4 @@
+pub mod docs;
 pub mod healthcheck;
 pub mod owner;
 pub mod seed;
