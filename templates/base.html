@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"(409|422)","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true}]}'>
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"(409|422|429)","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true}]}'>
 <title>{% block title %}{% endblock %} · catnap</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/static/app.css">
@@ -39,6 +39,15 @@
 {% endif %}
 <a class="tab" href="/notes" data-key="8"{% if chrome.is("notes") %} aria-current="page"{% endif %}>Notes</a>
 </nav>
+{% if let Some(p) = chrome.project %}
+<form method="post" action="/ui/sync" hx-post="/ui/sync" hx-target="#sync-status" hx-swap="innerHTML">
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<input type="hidden" name="project" value="{{ p }}">
+<button class="btn" type="submit" title="Poll this project's GitHub repos now">Sync now</button>
+</form>
+<span id="sync-status" class="m" role="status" aria-live="polite"></span>
+<a class="btn" href="/p/{{ p }}/settings" title="Project settings"{% if chrome.is("project_settings") %} aria-current="page"{% endif %}>Project</a>
+{% endif %}
 <a class="btn ib" href="/search" aria-label="Search (/)" title="Search (/)" data-key="/"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM14 14l-3.5-3.5"/></svg></a>
 <a class="btn{% if !chrome.is("clipboard") %} pr{% endif %}" href="/clipboard" title="Clipboard (c)" data-key="c"{% if chrome.is("clipboard") %} aria-current="page"{% endif %}>Clipboard</a>
 <form method="post" action="/ui/theme">

@@ -15,6 +15,7 @@ pub mod notes;
 pub mod projects;
 pub mod search;
 pub mod settings;
+pub mod sync;
 pub mod task;
 pub mod today;
 

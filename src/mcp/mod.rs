@@ -19,7 +19,7 @@ use crate::mcp::catalog::Catalog;
 use crate::mcp::handler::CatnapMcp;
 
 /// The `/mcp` endpoint: bearer auth in front of the SDK's stateless Streamable HTTP service.
-pub fn service(store: Store, cfg: &Config) -> Result<Router, Error> {
+pub fn service(store: Store, cfg: &Config, github: crate::github::Client) -> Result<Router, Error> {
     let catalog = Arc::new(Catalog::load()?);
     let max_body = usize::try_from(cfg.server.max_body_bytes).unwrap_or(usize::MAX);
     let guard = Arc::new(guard::LoopGuard::new(&cfg.limits));
@@ -28,6 +28,7 @@ pub fn service(store: Store, cfg: &Config) -> Result<Router, Error> {
         catalog: catalog.clone(),
         documents: Arc::new(cfg.documents.clone()),
         guard: guard.clone(),
+        github,
     };
     let classify_state = classify::ClassifyState {
         catalog,

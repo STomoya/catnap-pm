@@ -36,6 +36,27 @@
 <p class="sec">subtasks</p>
 {% for c in subtasks %}<div class="ln"><a href="/t/{{ c.key }}">{{ c.key }}</a><span class="grow">{{ c.title }}</span><span class="st-{{ c.status.as_str() }}">{{ self.label(c.status) }}</span></div>{% endfor %}
 {% endif %}
+<p class="sec" id="links">links {{ links.len() }}</p>
+{% for l in links %}<div class="ln">
+<span class="m">{{ l.kind.as_str() }}</span>
+{% let web = self.web_url(l) %}{% if let Some(u) = web %}<a href="{{ u }}" rel="noopener noreferrer">{% else %}<span>{% endif %}{{ l.repo }}{% if l.kind.as_str() == "commit" %}@{{ l.external_id[..7] }}{% else %}#{{ l.external_id }}{% endif %}{% if web.is_some() %}</a>{% else %}</span>{% endif %}
+<span class="grow">{{ l.title.as_deref().unwrap_or_default() }}</span>
+{% if let Some(st) = l.state %}<span class="chip lk-{{ st }}">{{ st }}</span>{% endif %}
+{% if l.kind.as_str() == "pr" && l.state.as_deref() == Some("merged") %}<span class="ok">linked PR merged</span>{% endif %}
+{% if l.source.as_str() != "manual" %}<span class="m">auto: {{ l.source.as_str() }}</span>{% endif %}
+{% if l.synced_at.is_none() %}<span class="m">not synced</span>{% endif %}
+<form method="post" action="/ui/links/{{ l.id }}/remove"><input type="hidden" name="csrf" value="{{ chrome.csrf }}"><input type="hidden" name="task" value="{{ t.key }}"><button class="btn" type="submit" aria-label="Remove link {{ l.repo }} {{ l.external_id }}">Remove</button></form>
+</div>{% endfor %}
+<form class="row" method="post" action="/ui/tasks/{{ t.key }}/links">
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<label class="sr" for="lkind">Link kind</label>
+<select id="lkind" name="kind"><option value="pr">PR</option><option value="issue">issue</option><option value="commit">commit</option></select>
+<label class="sr" for="lref">Number or SHA</label>
+<input id="lref" name="ref" type="text" required maxlength="40" placeholder="number or SHA" autocomplete="off">
+<label class="sr" for="lrepo">Repo</label>
+<input id="lrepo" name="repo" type="text" maxlength="200" placeholder="{% if default_repo.is_empty() %}owner/repo{% else %}{{ default_repo }}{% endif %}" autocomplete="off">
+<button class="btn" type="submit">Link</button>
+</form>
 <details class="sec-d"><summary class="sec">activity</summary>{{ feed|safe }}</details>
 <p class="sec" id="comments">comments {{ comments.len() }}</p>
 {% for c in comments %}<div class="ln"><span class="acc">{{ c.author }}</span><div class="grow md">{{ c.html|safe }}</div><span class="m">{{ c.at }}</span></div>{% endfor %}

@@ -23,6 +23,15 @@
 </tbody></table></div>
 {% if tokens.is_empty() %}<p class="m">No tokens yet. Create one for each agent that should reach /mcp.</p>{% endif %}
 </section>
+<section class="pn wide f" aria-label="GitHub sync">
+<span class="pt acc">GitHub sync</span>
+{% if !github_on %}<p class="m">GitHub sync is off: no token configured.</p>{% endif %}
+{% if !cursors.is_empty() %}<div class="tbl-wrap"><table class="tb">
+<thead><tr><th>REPO</th><th>LAST POLLED</th><th>FAILURES</th><th>BACKOFF UNTIL</th><th>LAST ERROR</th></tr></thead>
+<tbody>
+{% for c in cursors %}<tr><td>{{ c.repo }}</td><td class="m">{{ c.last_polled_at.as_deref().unwrap_or("never") }}</td><td>{{ c.failures }}</td><td class="m">{{ c.backoff_until.as_deref().unwrap_or_default() }}</td><td class="wrap">{{ c.last_error.as_deref().unwrap_or_default() }}</td></tr>{% endfor %}
+</tbody></table></div>{% elif github_on %}<p class="m">No repo polled yet. Set a project's default repo or link an issue or PR.</p>{% endif %}
+</section>
 <form class="pn narrow stack" method="post" action="/settings/tokens" autocomplete="off">
 <span class="pt">New token</span>
 <input type="hidden" name="csrf" value="{{ chrome.csrf }}">

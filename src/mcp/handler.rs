@@ -17,6 +17,7 @@ use crate::core::Error;
 use crate::core::auth::Scope;
 use crate::core::documents::{self, DeleteDoc, WriteDoc};
 use crate::core::idempotency::{Idem, Replayable, request_hash};
+use crate::core::links;
 use crate::core::projects::{self, NewProject};
 use crate::core::schedule::{self, ScheduleQuery};
 use crate::core::search::{self, SearchQuery};
@@ -25,8 +26,8 @@ use crate::core::tasks::{self, NewTask, TaskPatch, TaskQuery};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::mcp::args::{
     AddCommentArgs, CreateProjectArgs, CreateTaskArgs, DeleteDocumentArgs, GetScheduleArgs,
-    GetTaskArgs, ListDocumentsArgs, ListProjectsArgs, ListTasksArgs, ReadDocumentArgs, SearchArgs,
-    UpdateTaskArgs, WriteDocumentArgs, dep_specs, parse_args,
+    GetTaskArgs, LinkGithubArgs, ListDocumentsArgs, ListProjectsArgs, ListTasksArgs,
+    ReadDocumentArgs, SearchArgs, UpdateTaskArgs, WriteDocumentArgs, dep_specs, parse_args,
 };
 use crate::mcp::auth::Caller;
 use crate::mcp::catalog::Catalog;
@@ -41,6 +42,7 @@ pub struct CatnapMcp {
     pub catalog: Arc<Catalog>,
     pub documents: Arc<config::Documents>,
     pub guard: Arc<LoopGuard>,
+    pub github: crate::github::Client,
 }
 
 impl ServerHandler for CatnapMcp {
@@ -199,6 +201,16 @@ impl CatnapMcp {
                 Ok(json!({ "results": search::search(&self.store, q).await? }))
             }
             "get_task" => get_task(&self.store, parse_args(args)?).await,
+            "link_github" => {
+                let a: LinkGithubArgs = parse_args(args)?;
+                let req = links::LinkRequest {
+                    task: TaskKey::parse(&a.task)?,
+                    kind: links::LinkKind::parse(&a.kind)?,
+                    reference: a.reference,
+                    repo: a.repo,
+                };
+                to_value(links::link_github(&self.store, &self.github, ctx, req).await?)
+            }
             "get_schedule" => {
                 let a: GetScheduleArgs = parse_args(args)?;
                 let q = ScheduleQuery {

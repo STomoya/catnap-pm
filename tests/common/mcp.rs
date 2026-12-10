@@ -49,6 +49,18 @@ pub async fn app_with(tweak: impl FnOnce(&mut Config)) -> (TempDir, Store, Route
     (dir, store, router, t)
 }
 
+/// An MCP app whose GitHub client talks to `github_url` with a token.
+pub async fn app_with_github(github_url: &str) -> (TempDir, Store, Router, String) {
+    let dir = TempDir::new().unwrap();
+    let cfg = config(&dir, &[]);
+    let store = Store::open(&cfg.db_path(), super::opts()).unwrap();
+    let t = token(&store, "test", Scope::Write).await;
+    let gh = catnap::github::Client::new(github_url, Some("t0k".into())).unwrap();
+    let syncer = std::sync::Arc::new(catnap::github::Syncer::new(store.clone(), gh, &cfg.github));
+    let router = catnap::web::router_with(store.clone(), &cfg, syncer).unwrap();
+    (dir, store, router, t)
+}
+
 pub fn meta() -> Value {
     json!({
         "io.modelcontextprotocol/protocolVersion": NEW,

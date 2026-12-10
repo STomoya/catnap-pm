@@ -20,7 +20,16 @@ pub async fn run(cfg: &Config) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("binding {}", cfg.server.bind))?;
     tracing::info!("listening on {}", listener.local_addr()?);
-    axum::serve(listener, web::router(store, cfg)?)
+    let github = crate::github::Client::from_env(&cfg.github)?;
+    let syncer = std::sync::Arc::new(crate::github::Syncer::new(
+        store.clone(),
+        github,
+        &cfg.github,
+    ));
+    let every =
+        std::time::Duration::from_secs(60 * u64::from(cfg.github.poll_interval_minutes.max(1)));
+    crate::github::spawn_worker(syncer.clone(), every);
+    axum::serve(listener, web::router_with(store, cfg, syncer)?)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())

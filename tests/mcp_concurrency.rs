@@ -171,3 +171,100 @@ async fn browser_and_mcp_writers_no_busy() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sync_worker_and_mcp_writers_no_busy() {
+    use common::gh_mock::GhMock;
+    let m = GhMock::start().await;
+    let (_d, s, r, t) = app_with(|c| {
+        c.limits.calls_per_minute = 0;
+        c.limits.writes_per_minute = 0;
+        c.limits.identical_call_limit = 0;
+    })
+    .await;
+    tool_ok(
+        &call(
+            &r,
+            &t,
+            "create_project",
+            json!({"key":"CAT","name":"Cat","default_repo":"o/r"}),
+        )
+        .await
+        .1,
+    );
+    let mut items = Vec::new();
+    for i in 1..=10u64 {
+        tool_ok(
+            &call(
+                &r,
+                &t,
+                "create_task",
+                json!({"project":"CAT","title":format!("t{i}")}),
+            )
+            .await
+            .1,
+        );
+        items.push(json!({"number": i, "title": format!("PR {i}"), "state": "open",
+            "updated_at": format!("2026-12-01T00:00:{i:02}Z"), "html_url": "https://github.com/o/r/pull/1",
+            "pull_request": {"url": "x"}}));
+    }
+    m.on(
+        "/repos/o/r/issues?",
+        200,
+        &[("etag", "\"e1\"")],
+        &serde_json::Value::Array(items).to_string(),
+    );
+    for i in 1..=10u64 {
+        m.json(
+            &format!("/repos/o/r/pulls/{i}"),
+            json!({"number": i, "title": format!("PR {i}"), "state": "open", "merged_at": null,
+                   "html_url": "https://github.com/o/r/pull/1", "head": {"ref": format!("cat-{i}-work")}, "body": ""}),
+        );
+        m.json(&format!("/repos/o/r/pulls/{i}/commits"), json!([]));
+    }
+    let gh = catnap::github::Client::new(&m.url(), Some("t0k".into())).unwrap();
+    let cfg = catnap::config::Github {
+        auto_start_on_pr_open: true,
+        ..Default::default()
+    };
+    let syncer = std::sync::Arc::new(catnap::github::Syncer::new(s.clone(), gh, &cfg));
+
+    let mut cycles = Vec::new();
+    for c in 0..10i64 {
+        let syncer = syncer.clone();
+        cycles.push(tokio::spawn(async move {
+            let now = jiff::Timestamp::from_second(1_800_000_000 + c * 600).unwrap();
+            syncer.run_cycle(now).await
+        }));
+    }
+    let mut writers = Vec::new();
+    for i in 0..20 {
+        let (r, t) = (r.clone(), t.clone());
+        writers.push(tokio::spawn(async move {
+            let k = format!("CAT-{}", i % 10 + 1);
+            let (_, v) = call(
+                &r,
+                &t,
+                "update_task",
+                json!({"task": k, "title": format!("w{i}")}),
+            )
+            .await;
+            tool_ok(&v);
+        }));
+    }
+    for w in writers {
+        w.await.unwrap();
+    }
+    for c in cycles {
+        let report = c.await.unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+    }
+    let links: i64 = common::raw(&_d.path().join("catnap.db"))
+        .query_row(
+            "SELECT count(*) FROM links WHERE source = 'branch'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(links, 10);
+}

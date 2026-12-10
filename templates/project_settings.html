@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ project.key }} settings{% endblock %}
+{% block main %}
+<main class="page">
+<form class="pn narrow stack" method="post" action="/ui/projects/{{ project.key }}">
+<span class="pt acc">Project {{ project.key }}</span>
+<input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+<label for="sname">Name</label>
+<input id="sname" name="name" type="text" required maxlength="200" value="{{ project.name }}">
+<label for="sdesc">Description</label>
+<textarea id="sdesc" name="description" rows="3">{{ project.description }}</textarea>
+<label for="srepo">Default repo (owner/repo): polled by GitHub sync and used by link_github when no repo is given</label>
+<input id="srepo" name="default_repo" type="text" maxlength="200" autocomplete="off" placeholder="owner/repo" value="{{ project.default_repo.as_deref().unwrap_or_default() }}">
+<button class="btn pr" type="submit">Save</button>
+</form>
+</main>
+{% endblock %}

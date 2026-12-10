@@ -8,10 +8,12 @@ use axum::response::{IntoResponse, Redirect, Response};
 
 use crate::core::Error;
 use crate::core::deps::{DepLink, DepSpec, DepType};
+use crate::core::links::Link;
+use crate::core::projects::get_project;
 use crate::core::tasks::{
     Comment, Task, TaskBrief, TaskDetail, TaskPatch, add_comment, get_task, update_task,
 };
-use crate::core::types::{Status, TaskKey};
+use crate::core::types::{ProjectKey, Status, TaskKey};
 use crate::web::AppState;
 use crate::web::error::{UiError, message_of, status_of};
 use crate::web::markdown;
@@ -90,6 +92,8 @@ struct TaskPage {
     depends_on: Vec<DepLink>,
     dependents: Vec<DepLink>,
     comments: Vec<CommentView>,
+    links: Vec<Link>,
+    default_repo: String,
     form: EditValues,
     error: Option<(String, Option<String>)>,
     feed: activity::Feed,
@@ -100,6 +104,11 @@ struct TaskPage {
 impl TaskPage {
     fn label(&self, s: &Status) -> &'static str {
         status_label(*s)
+    }
+
+    /// GitHub supplies link URLs; only https ones become clickable.
+    fn web_url<'a>(&self, l: &'a Link) -> Option<&'a str> {
+        l.url.as_deref().filter(|u| u.starts_with("https://"))
     }
 }
 
@@ -131,7 +140,12 @@ async fn render(
         subtasks,
         dependencies,
         comments,
+        links,
     } = get_task(&st.store, &key, COMMENTS, None).await?;
+    let default_repo = get_project(&st.store, &ProjectKey::parse(&task.project)?)
+        .await?
+        .default_repo
+        .unwrap_or_default();
     let chrome = Chrome::load(
         st,
         s,
@@ -150,6 +164,8 @@ async fn render(
         depends_on: dependencies.depends_on,
         dependents: dependencies.dependents,
         comments: comments.into_iter().map(comment_view).collect(),
+        links,
+        default_repo,
         form: form.unwrap_or_else(|| EditValues::from_task(&task)),
         error: failure.map(|e| (message_of(e), conflict_detail(e))),
         feed,

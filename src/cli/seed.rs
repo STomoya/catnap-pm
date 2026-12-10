@@ -4,9 +4,11 @@ use crate::config::{Documents, Notes};
 use crate::core::calendar::add_days;
 use crate::core::deps::{DepSpec, DepType};
 use crate::core::documents::{WriteDoc, write_document};
+use crate::core::links::{FetchOutcome, Fetched, GithubFetch, LinkKind, LinkRequest, link_github};
 use crate::core::notes::{SaveNote, create_note};
 use crate::core::projects::{NewProject, create_project};
 use crate::core::store::Store;
+use crate::core::sync::record_success;
 use crate::core::tasks::{NewTask, TaskPatch, create_task, update_task};
 use crate::core::types::{ProjectKey, TaskKey};
 use crate::core::{Actor, Ctx, Error};
@@ -26,7 +28,7 @@ pub async fn seed(store: &Store, tasks: usize) -> Result<(), Error> {
             key: PROJECT.into(),
             name: "Footprint fixture".into(),
             description: None,
-            default_repo: None,
+            default_repo: Some(REPO.into()),
         },
     )
     .await?;
@@ -50,7 +52,66 @@ pub async fn seed(store: &Store, tasks: usize) -> Result<(), Error> {
     }
     seed_edges(store, &ctx, &project, tasks).await?;
     seed_documents(store, &ctx, &project).await?;
+    seed_links(store, &ctx, &project, tasks).await?;
     seed_notes(store, &ctx).await
+}
+
+const REPO: &str = "fix/fixture";
+const LINKS: usize = 200;
+
+/// Answers every lookup from memory, so seeding never reaches GitHub.
+struct FixtureGithub;
+
+impl GithubFetch for FixtureGithub {
+    async fn fetch(&self, _repo: &str, kind: LinkKind, reference: &str) -> FetchOutcome {
+        FetchOutcome::Found(Fetched {
+            external_id: reference.to_string(),
+            title: format!("Fixture {} {reference}", kind.as_str()),
+            state: (kind != LinkKind::Commit).then(|| "open".to_string()),
+            url: format!("https://github.com/{REPO}/{reference}"),
+            is_pr: kind == LinkKind::Pr,
+            etag: Some(format!("\"{reference}\"")),
+        })
+    }
+}
+
+async fn seed_links(
+    store: &Store,
+    ctx: &Ctx,
+    project: &ProjectKey,
+    tasks: usize,
+) -> Result<(), Error> {
+    if tasks == 0 {
+        return Ok(());
+    }
+    for i in 0..LINKS {
+        let (kind, reference) = match i % 3 {
+            0 => (LinkKind::Issue, (i + 1).to_string()),
+            1 => (LinkKind::Pr, (i + 1).to_string()),
+            _ => (LinkKind::Commit, format!("{:040x}", i + 1)),
+        };
+        let seq = i64::try_from(i % tasks + 1).unwrap_or(1);
+        let req = LinkRequest {
+            task: TaskKey {
+                project: project.clone(),
+                seq,
+            },
+            kind,
+            reference,
+            repo: None,
+        };
+        link_github(store, &FixtureGithub, ctx, req).await?;
+    }
+    let polled =
+        jiff::Timestamp::from_second(1_767_225_600).map_err(|e| Error::Internal(e.to_string()))?;
+    record_success(
+        store,
+        REPO,
+        Some("\"fixture\"".into()),
+        Some("2026-01-01T00:00:00Z".into()),
+        polled,
+    )
+    .await
 }
 
 const NOTES: usize = 300;

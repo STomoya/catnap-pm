@@ -1,11 +1,14 @@
 use askama::Template;
 use axum::Form;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 
-use crate::core::projects::{NewProject, Project, ProjectStatus, create_project, list_projects};
+use crate::core::projects::{
+    NewProject, Project, ProjectPatch, ProjectStatus, create_project, get_project, list_projects,
+    update_project,
+};
 use crate::core::types::ProjectKey;
 use crate::web::AppState;
 use crate::web::error::UiError;
@@ -52,6 +55,7 @@ pub struct NewProjectForm {
     key: String,
     name: String,
     description: Option<String>,
+    default_repo: Option<String>,
 }
 
 pub async fn create(
@@ -64,7 +68,7 @@ pub async fn create(
         key: f.key.trim().to_string(),
         name: f.name.trim().to_string(),
         description: non_empty(&f.description),
-        default_repo: None,
+        default_repo: non_empty(&f.default_repo),
     };
     match create_project(&st.store, &s.ctx(), input).await {
         Ok(p) => Redirect::to(&format!("/p/{}/board", p.key)).into_response(),
@@ -82,5 +86,69 @@ pub async fn go(Query(q): Query<GoQuery>) -> Response {
     match ProjectKey::parse(&q.project) {
         Ok(k) => Redirect::to(&format!("/p/{k}/board")).into_response(),
         Err(e) => UiError::new(e, false).into_response(),
+    }
+}
+
+#[derive(Template)]
+#[template(path = "project_settings.html")]
+struct SettingsPage {
+    chrome: Chrome,
+    project: Project,
+}
+
+/// `/p/{key}/settings`: name, description and the default repo used by GitHub sync.
+pub async fn settings(
+    State(st): State<AppState>,
+    s: Session,
+    headers: HeaderMap,
+    uri: Uri,
+    Path(key): Path<String>,
+) -> Response {
+    let run = async {
+        let key = ProjectKey::parse(&key)?;
+        let project = get_project(&st.store, &key).await?;
+        let chrome = Chrome::load(
+            &st,
+            &s,
+            &headers,
+            "project_settings",
+            uri.to_string(),
+            Some(key.to_string()),
+        )
+        .await?;
+        Ok(SettingsPage { chrome, project })
+    };
+    match run.await {
+        Ok(p) => page(&p),
+        Err(e) => UiError::new(e, false).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ProjectForm {
+    name: String,
+    description: Option<String>,
+    default_repo: Option<String>,
+}
+
+pub async fn save(
+    State(st): State<AppState>,
+    s: Session,
+    Hx(hx): Hx,
+    Path(key): Path<String>,
+    Form(f): Form<ProjectForm>,
+) -> Response {
+    let run = async {
+        let key = ProjectKey::parse(&key)?;
+        let patch = ProjectPatch {
+            name: Some(f.name.trim().to_string()),
+            description: Some(f.description.unwrap_or_default().trim().to_string()),
+            default_repo: Some(non_empty(&f.default_repo)),
+        };
+        update_project(&st.store, &s.ctx(), &key, patch).await
+    };
+    match run.await {
+        Ok(p) => Redirect::to(&format!("/p/{}/settings", p.key)).into_response(),
+        Err(e) => UiError::new(e, hx).into_response(),
     }
 }

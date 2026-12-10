@@ -33,6 +33,22 @@ pub async fn app_with(tweak: impl FnOnce(&mut Config)) -> Web {
     }
 }
 
+/// A web app whose GitHub client talks to `github_url` with a token.
+pub async fn app_with_github(github_url: &str) -> Web {
+    let dir = TempDir::new().unwrap();
+    let cfg = super::mcp::config(&dir, &[]);
+    let store = Store::open(&cfg.db_path(), super::opts()).unwrap();
+    let gh = catnap::github::Client::new(github_url, Some("t0k".into())).unwrap();
+    let syncer = std::sync::Arc::new(catnap::github::Syncer::new(store.clone(), gh, &cfg.github));
+    let router = catnap::web::router_with(store.clone(), &cfg, syncer).unwrap();
+    Web {
+        dir,
+        store,
+        cfg,
+        router,
+    }
+}
+
 pub async fn send(app: &Web, req: Request<Body>) -> Response<Body> {
     app.router.clone().oneshot(req).await.unwrap()
 }
