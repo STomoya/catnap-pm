@@ -176,6 +176,25 @@ docker compose start catnap
 
 Backups hold everything, including every stored version of every note. Keep them on encrypted storage.
 
+## Document sync
+
+`catnap docs` copies a project's documents to a local directory and back, so you can edit specs in your editor and keep them out of the repo's history. It talks to the running server over `/mcp`, so it needs no config file and never opens the database.
+
+```sh
+catnap token create --name docs-cli --scope write   # once, on the server
+export CATNAP_TOKEN=catnap_...                       # or put it in ~/.config/catnap/agent-token
+catnap docs pull CAT ./docs-local --url https://catnap.example.ts.net
+# edit files...
+catnap docs push CAT ./docs-local --url https://catnap.example.ts.net
+```
+
+- `--url` defaults to `http://127.0.0.1:8787`, or set `CATNAP_URL`. The token never goes on the command line.
+- Add the directory to `.gitignore`. Pull records each file's revision and hash in `<dir>/.catnap-docs.json`.
+- Pull leaves alone any file you edited since the last pull; push refuses to overwrite a document someone changed on the server. `--force` overrides either. Both list what they skipped and exit with status 1.
+- Push skips unchanged files, and lists without uploading any file the server would reject (bad path, not UTF-8 text, over 512 KiB).
+- Deletions are never synced in either direction. Delete documents in the web UI.
+- Large transfers hit the MCP rate limit; both commands wait and retry on their own.
+
 ## Notes and the Clipboard: no secrets
 
 Notes and the Clipboard are stored as plain text in SQLite, readable by anyone with the login or the database file, and old versions and backups keep copies. Do not store passwords, API keys or tokens there; use a password manager. Catnap warns before saving text that looks like a credential, but the warning is a safety net, not a vault.
