@@ -2,7 +2,7 @@
 .PHONY: help run build build-linux-x86_64 build-linux-aarch64 build-macos fmt lint test deny footprint check licenses docker up down logs clean
 
 help: ## Print all targets and descriptions
-	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-20s %s\n", $$1, $$2}'
 
 run: ## cargo run with a dev config (127.0.0.1, ./dev-data, debug logging)
 	CATNAP_BIND=127.0.0.1:8787 CATNAP_DATA_DIR=./dev-data RUST_LOG=debug cargo run -- serve
