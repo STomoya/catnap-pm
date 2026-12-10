@@ -393,3 +393,32 @@ async fn run_reports_and_exit_status() {
             .unwrap()
     );
 }
+
+#[tokio::test]
+async fn push_uploads_dotfiles_but_not_vcs_or_state() {
+    let (_d, _s, c) = client().await;
+    let dir = TempDir::new().unwrap();
+    wr(&dir, ".hidden.md", b"h");
+    wr(&dir, "notes/.draft.md", b"d");
+    wr(&dir, ".git/config", b"x");
+    wr(&dir, ".DS_Store", b"x");
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, [".hidden.md", "notes/.draft.md"]);
+    assert!(r.ok(), "{:?}", r.skipped);
+}
+
+#[tokio::test]
+async fn pull_skips_documents_differing_only_by_unicode_case() {
+    let (_d, _s, c) = client().await;
+    put(&c, "\u{c9}.md", "upper", None).await;
+    put(&c, "\u{e9}.md", "lower", None).await;
+    put(&c, "a.md", "A", None).await;
+    let dir = TempDir::new().unwrap();
+    let r = pull(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["a.md"]);
+    let mut bad: Vec<&str> = r.skipped.iter().map(|(p, _)| p.as_str()).collect();
+    bad.sort();
+    assert_eq!(bad, ["\u{c9}.md", "\u{e9}.md"]);
+    assert!(r.skipped[0].1.contains("letter case"), "{:?}", r.skipped);
+    assert!(!dir.path().join("\u{e9}.md").exists());
+}

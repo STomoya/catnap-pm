@@ -56,7 +56,19 @@ async fn blocking<T: Send + 'static>(
 
 // `Ok(false)` means some files were skipped, which the CLI turns into exit status 1.
 pub async fn run(cmd: DocsCmd, env: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<bool> {
-    let token = client::resolve_token(env)?;
+    // Owned copies, because the token file is read on a blocking thread.
+    let vars: Vec<(&str, Option<String>)> = ["CATNAP_TOKEN", "HOME"]
+        .into_iter()
+        .map(|k| (k, env(k)))
+        .collect();
+    let token = blocking(move || {
+        client::resolve_token(&|k| {
+            vars.iter()
+                .find(|(n, _)| *n == k)
+                .and_then(|(_, v)| v.clone())
+        })
+    })
+    .await?;
     let (pulling, a) = match cmd {
         DocsCmd::Pull(a) => (true, a),
         DocsCmd::Push(a) => (false, a),

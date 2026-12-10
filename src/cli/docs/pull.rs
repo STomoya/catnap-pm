@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::Path;
 
 use super::client::{DocsClient, RemoteDoc};
 use super::local::local_path;
-use super::state::{self, Entry, State, sha256_hex};
+use super::state::{self, State, sha256_hex};
 use super::{Report, blocking};
 
 const EDITED: &str = "edited locally; push it or pass --force";
@@ -18,7 +20,15 @@ pub async fn pull(
     let mut st = blocking(move || state::load(&d, &p)).await?;
     let mut report = Report::default();
     let docs = c.list(project).await?;
+    let clashes = case_clashes(&docs);
     for doc in &docs {
+        if let Some(other) = clashes.get(doc.path.as_str()) {
+            report.skipped.push((
+                doc.path.clone(),
+                format!("differs from {other} only by letter case; macOS cannot hold both files"),
+            ));
+            continue;
+        }
         if let Err(e) = pull_one(c, project, dir, force, doc, &mut st, &mut report).await {
             report.skipped.push((doc.path.clone(), format!("{e:#}")));
         }
@@ -26,6 +36,24 @@ pub async fn pull(
     let d = dir.to_path_buf();
     blocking(move || state::save(&d, &st)).await?;
     Ok(report)
+}
+
+// The server only rejects ASCII case clashes, but case-insensitive filesystems fold all of Unicode.
+fn case_clashes(docs: &[RemoteDoc]) -> HashMap<&str, &str> {
+    let mut first: HashMap<String, &str> = HashMap::new();
+    let mut out = HashMap::new();
+    for d in docs {
+        match first.entry(d.path.to_lowercase()) {
+            Entry::Vacant(v) => {
+                v.insert(&d.path);
+            }
+            Entry::Occupied(o) => {
+                out.insert(d.path.as_str(), *o.get());
+                out.entry(*o.get()).or_insert(d.path.as_str());
+            }
+        }
+    }
+    out
 }
 
 async fn pull_one(
@@ -57,7 +85,7 @@ async fn pull_one(
     }
     let (content, revision) = c.read(project, &doc.path).await?;
     let hash = sha256_hex(content.as_bytes());
-    let record = Entry {
+    let record = state::Entry {
         revision,
         sha256: hash.clone(),
     };

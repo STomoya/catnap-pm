@@ -5,6 +5,9 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::state::STATE_FILE;
 
+// Documents may be dotfiles, so only VCS metadata and Finder litter are left out.
+const IGNORED: &[&str] = &[".git", ".hg", ".svn", ".DS_Store"];
+
 pub struct LocalFile {
     // NFC, `/`-separated, relative to the sync directory.
     pub path: String,
@@ -41,7 +44,8 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<LocalFile>) -> anyhow::Result<()
         let entry = entry?;
         let raw = entry.file_name();
         let lossy = raw.to_string_lossy();
-        if lossy.starts_with('.') || (prefix.is_empty() && lossy == STATE_FILE) {
+        if IGNORED.contains(&lossy.as_ref()) || (prefix.is_empty() && lossy.starts_with(STATE_FILE))
+        {
             continue;
         }
         let name: String = lossy.nfc().collect();
