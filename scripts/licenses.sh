@@ -3,7 +3,7 @@
 set -euo pipefail
 
 command -v cargo-about >/dev/null || {
-  echo "cargo-about not found; install with: cargo install cargo-about --locked" >&2
+  echo "cargo-about not found; install with: cargo install cargo-about --locked --features cli" >&2
   exit 1
 }
 

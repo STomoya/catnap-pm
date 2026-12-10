@@ -10,7 +10,7 @@ Catnap is a lightweight project manager for one person and their coding agents. 
 | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) (`cargo install cargo-deny --locked`) | `make check` |
 | [cross](https://github.com/cross-rs/cross) (`cargo install cross --locked`, plus Docker or Podman) | `make build-linux-x86_64`, `make build-linux-aarch64` |
 | Docker with Compose | `make docker`, `make up` |
-| [cargo-about](https://github.com/EmbarkStudios/cargo-about) (`cargo install cargo-about --locked`) | `make licenses`, after changing dependencies |
+| [cargo-about](https://github.com/EmbarkStudios/cargo-about) (`cargo install cargo-about --locked --features cli`) | `make licenses`, after changing dependencies |
 
 `make` with no arguments lists every target. `make check` (format, clippy, tests, cargo-deny, footprint) is the gate before merging.
 
