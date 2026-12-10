@@ -55,6 +55,11 @@ pub enum Command {
     HashPassword,
     #[command(about = "Write an online backup of the database (mode 0600)")]
     Backup { path: PathBuf },
+    #[command(about = "Sync a project's documents with a local directory over /mcp")]
+    Docs {
+        #[command(subcommand)]
+        action: docs::DocsCmd,
+    },
     #[command(about = "Install or remove the macOS LaunchAgent")]
     Service {
         #[command(subcommand)]
@@ -104,6 +109,13 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         return hash_password_cmd();
     }
     let env = |k: &str| std::env::var(k).ok();
+    // A client command: it may run where no server config exists.
+    if let Some(Command::Docs { action }) = cli.command {
+        if !docs::run(action, &env).await? {
+            bail!("some files were not synced; see the warnings above");
+        }
+        return Ok(());
+    }
     let config_file = config_path(cli.config, &env);
     let cfg = config::load(config_file.as_deref(), &env, cli.allow_any_interface)?;
     match cli.command {
@@ -128,6 +140,9 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Some(Command::Serve) | None => serve::run(&cfg).await,
         Some(Command::HashPassword) => hash_password_cmd(),
+        Some(Command::Docs { .. }) => {
+            bail!("docs commands are handled before the config is loaded")
+        }
     }
 }
 

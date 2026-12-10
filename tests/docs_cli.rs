@@ -4,9 +4,12 @@ use catnap::cli::docs::client::{DocsClient, RemoteDoc, ToolError, resolve_token}
 use catnap::cli::docs::pull::pull;
 use catnap::cli::docs::push::push;
 use catnap::cli::docs::state;
+use catnap::cli::docs::{self as docs, DocsCmd};
+use catnap::cli::{Cli, Command};
 use catnap::core::auth::Scope;
 use catnap::core::store::Store;
 use catnap::web;
+use clap::Parser;
 use common::mcp::{config, token};
 use tempfile::TempDir;
 
@@ -320,4 +323,73 @@ async fn push_waits_out_rate_limit() {
     assert!(r.ok(), "{:?}", r.skipped);
     assert_eq!(r.written.len(), 22);
     assert_eq!(c.list("CAT").await.unwrap().len(), 22);
+}
+
+#[test]
+fn docs_cmd_parses() {
+    let cli = Cli::try_parse_from(["catnap", "docs", "push", "CAT", "./d", "--force"]).unwrap();
+    let Some(Command::Docs {
+        action: DocsCmd::Push(a),
+    }) = cli.command
+    else {
+        panic!("not a docs push");
+    };
+    assert_eq!(a.project, "CAT");
+    assert_eq!(a.dir, std::path::PathBuf::from("./d"));
+    assert!(a.force);
+    assert!(Cli::try_parse_from(["catnap", "docs", "pull", "CAT", "d", "--token", "x"]).is_err());
+}
+
+#[tokio::test]
+async fn docs_needs_no_config() {
+    let cli = Cli::try_parse_from([
+        "catnap",
+        "--config",
+        "/nonexistent/catnap.toml",
+        "docs",
+        "pull",
+        "CAT",
+        "/nonexistent/dir",
+        "--url",
+        "http://127.0.0.1:1",
+    ])
+    .unwrap();
+    let e = format!("{:#}", catnap::cli::run(cli).await.unwrap_err());
+    assert!(!e.contains("catnap.toml"), "{e}");
+}
+
+#[tokio::test]
+async fn docs_missing_token_names_sources() {
+    let home = TempDir::new().unwrap();
+    let h = home.path().to_string_lossy().into_owned();
+    let cmd = DocsCmd::Pull(docs::Args {
+        project: "CAT".into(),
+        dir: home.path().join("d"),
+        url: "http://127.0.0.1:1".into(),
+        force: false,
+    });
+    let e = docs::run(cmd, &env_of(&[("HOME", &h)]))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("CATNAP_TOKEN"), "{e}");
+}
+
+#[tokio::test]
+async fn run_reports_and_exit_status() {
+    let (_d, _s, url, t) = spawn().await;
+    let dir = TempDir::new().unwrap();
+    wr(&dir, "ok.md", b"fine");
+    wr(&dir, "bad.bin", &[0xff]);
+    let cmd = DocsCmd::Push(docs::Args {
+        project: "CAT".into(),
+        dir: dir.path().to_path_buf(),
+        url,
+        force: false,
+    });
+    assert!(
+        !docs::run(cmd, &env_of(&[("CATNAP_TOKEN", &t)]))
+            .await
+            .unwrap()
+    );
 }
