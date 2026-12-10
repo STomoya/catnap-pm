@@ -1,6 +1,8 @@
 mod common;
 
 use catnap::cli::docs::client::{DocsClient, RemoteDoc, ToolError, resolve_token};
+use catnap::cli::docs::pull::pull;
+use catnap::cli::docs::state;
 use catnap::core::auth::Scope;
 use catnap::core::store::Store;
 use catnap::web;
@@ -117,4 +119,95 @@ fn resolve_token_missing_names_sources() {
         .to_string();
     assert!(e.contains("CATNAP_TOKEN"), "{e}");
     assert!(e.contains(".config/catnap/agent-token"), "{e}");
+}
+
+fn rd(dir: &TempDir, p: &str) -> String {
+    std::fs::read_to_string(dir.path().join(p)).unwrap()
+}
+
+async fn put(c: &DocsClient, p: &str, content: &str, rev: Option<i64>) -> i64 {
+    c.write("CAT", p, content, rev).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn pull_writes_tree_and_state() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    put(&c, "spec/b.md", "B", None).await;
+    let dir = TempDir::new().unwrap();
+    let r = pull(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["a.md", "spec/b.md"]);
+    assert!(r.ok());
+    assert_eq!(rd(&dir, "a.md"), "A");
+    assert_eq!(rd(&dir, "spec/b.md"), "B");
+    let st = state::load(dir.path(), "CAT").unwrap();
+    assert_eq!(st.files["a.md"].revision, 1);
+    assert_eq!(st.files["spec/b.md"].sha256, state::sha256_hex(b"B"));
+}
+
+#[tokio::test]
+async fn pull_again_is_unchanged() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    put(&c, "spec/b.md", "B", None).await;
+    let dir = TempDir::new().unwrap();
+    pull(&c, "CAT", dir.path(), false).await.unwrap();
+    let r = pull(&c, "CAT", dir.path(), false).await.unwrap();
+    assert!(r.written.is_empty());
+    assert_eq!(r.unchanged.len(), 2);
+}
+
+#[tokio::test]
+async fn pull_updates_changed_document() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    let dir = TempDir::new().unwrap();
+    pull(&c, "CAT", dir.path(), false).await.unwrap();
+    put(&c, "a.md", "A2", Some(1)).await;
+    let r = pull(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["a.md"]);
+    assert_eq!(rd(&dir, "a.md"), "A2");
+    assert_eq!(
+        state::load(dir.path(), "CAT").unwrap().files["a.md"].revision,
+        2
+    );
+}
+
+#[tokio::test]
+async fn pull_skips_locally_edited_file() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    let dir = TempDir::new().unwrap();
+    pull(&c, "CAT", dir.path(), false).await.unwrap();
+    std::fs::write(dir.path().join("a.md"), "local edit").unwrap();
+    put(&c, "a.md", "server edit", Some(1)).await;
+    let r = pull(&c, "CAT", dir.path(), false).await.unwrap();
+    assert!(!r.ok());
+    assert_eq!(r.skipped.len(), 1);
+    assert_eq!(r.skipped[0].0, "a.md");
+    assert_eq!(rd(&dir, "a.md"), "local edit");
+    let r = pull(&c, "CAT", dir.path(), true).await.unwrap();
+    assert!(r.ok());
+    assert_eq!(rd(&dir, "a.md"), "server edit");
+}
+
+#[tokio::test]
+async fn pull_skips_unknown_local_file_that_differs() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("a.md"), "mine").unwrap();
+    let r = pull(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.skipped.len(), 1);
+    assert_eq!(rd(&dir, "a.md"), "mine");
+}
+
+#[tokio::test]
+async fn pull_never_deletes() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("x.md"), "local only").unwrap();
+    pull(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(rd(&dir, "x.md"), "local only");
 }
