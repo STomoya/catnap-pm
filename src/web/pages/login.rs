@@ -46,28 +46,40 @@ pub async fn login(
     Form(f): Form<LoginForm>,
 ) -> Response {
     let next = safe_path(f.next.as_deref().unwrap_or("/")).to_string();
-    let limited = st
-        .login_bucket
-        .lock()
-        .ok()
-        .and_then(|mut b| b.exhausted(Instant::now()));
-    if let Some(retry) = limited {
+    if let Err(retry) = charge_attempt(&st) {
         tracing::warn!("failed logins over the limit");
         let msg = format!("Too many failed attempts. Try again in {retry} seconds.");
         return render(&headers, StatusCode::TOO_MANY_REQUESTS, &next, Some(msg));
     }
-    match sessions::login(&st.store, f.password, jiff::Timestamp::now()).await {
+    let result = sessions::login(&st.store, f.password, jiff::Timestamp::now()).await;
+    if !matches!(result, Err(Error::Validation(_))) {
+        refund_attempt(&st);
+    }
+    match result {
         Ok(s) => {
             let cookie = session_cookie(&s.token, secure(&st), 30 * 24 * 3600);
             redirect(&next, Some(cookie))
         }
         Err(Error::Validation(msg)) => {
-            if let Ok(mut b) = st.login_bucket.lock() {
-                let _ = b.take(Instant::now());
-            }
             render(&headers, StatusCode::UNPROCESSABLE_ENTITY, &next, Some(msg))
         }
         Err(e) => UiError::new(e, false).into_response(),
+    }
+}
+
+/// Charges the failed-login bucket before a password check, so parallel attempts cannot all pass a
+/// read-only check and each start a ~19 MiB Argon2 verify. `Err` carries the seconds to wait.
+pub(crate) fn charge_attempt(st: &AppState) -> Result<(), u64> {
+    match st.login_bucket.lock() {
+        Ok(mut b) => b.take(Instant::now()),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Only failed attempts count against the limit (spec 10).
+pub(crate) fn refund_attempt(st: &AppState) {
+    if let Ok(mut b) = st.login_bucket.lock() {
+        b.refund();
     }
 }
 

@@ -20,15 +20,6 @@ impl TokenBucket {
         }
     }
 
-    /// Without taking a token: `Some(seconds)` until one is available, `None` if one is available now.
-    pub fn exhausted(&mut self, now: Instant) -> Option<u64> {
-        if self.per_sec == 0.0 {
-            return None;
-        }
-        self.refill(now);
-        (self.tokens < 1.0).then(|| ((1.0 - self.tokens) / self.per_sec).ceil().max(1.0) as u64)
-    }
-
     fn refill(&mut self, now: Instant) {
         if let Some(last) = self.last {
             let elapsed = now.saturating_duration_since(last).as_secs_f64();
@@ -50,6 +41,11 @@ impl TokenBucket {
         let wait = (1.0 - self.tokens) / self.per_sec;
         Err(wait.ceil().max(1.0) as u64)
     }
+
+    /// Returns a token taken by [`TokenBucket::take`] for an attempt that turned out not to count.
+    pub fn refund(&mut self) {
+        self.tokens = (self.tokens + 1.0).min(self.capacity);
+    }
 }
 
 #[cfg(test)]
@@ -66,6 +62,20 @@ mod tests {
         assert!(b.take(t0).is_ok());
         assert_eq!(b.take(t0), Err(1));
         assert!(b.take(t0 + Duration::from_secs(1)).is_ok());
+    }
+
+    #[test]
+    fn refund_returns_a_token_but_never_above_capacity() {
+        let t0 = Instant::now();
+        let mut b = TokenBucket::new(1, 1);
+        assert!(b.take(t0).is_ok());
+        assert!(b.take(t0).is_err());
+        b.refund();
+        assert!(b.take(t0).is_ok());
+        b.refund();
+        b.refund();
+        assert!(b.take(t0).is_ok());
+        assert!(b.take(t0).is_err());
     }
 
     #[test]
