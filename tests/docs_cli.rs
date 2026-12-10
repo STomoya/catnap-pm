@@ -422,3 +422,15 @@ async fn pull_skips_documents_differing_only_by_unicode_case() {
     assert!(r.skipped[0].1.contains("letter case"), "{:?}", r.skipped);
     assert!(!dir.path().join("\u{e9}.md").exists());
 }
+
+#[tokio::test]
+async fn failed_first_push_does_not_lock_the_directory() {
+    let (_d, _s, c) = client().await;
+    let dir = TempDir::new().unwrap();
+    wr(&dir, "a.md", b"A");
+    assert!(push(&c, "cat", dir.path(), false).await.is_err());
+    let r = push(&c, "CATT", dir.path(), false).await.unwrap();
+    assert!(!r.ok());
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["a.md"]);
+}

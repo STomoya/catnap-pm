@@ -7,6 +7,7 @@ use super::local::{LocalFile, scan};
 use super::state::{self, Entry, State, sha256_hex};
 use super::{Report, blocking};
 use crate::core::documents::normalize_path;
+use crate::core::types::ProjectKey;
 
 // The schema's per-version ceiling; the server may be configured lower and will say so.
 const MAX_BYTES: usize = 512 * 1024;
@@ -17,6 +18,7 @@ pub async fn push(
     dir: &Path,
     force: bool,
 ) -> anyhow::Result<Report> {
+    ProjectKey::parse(project)?;
     let (d, p) = (dir.to_path_buf(), project.to_string());
     let (mut st, files) = blocking(move || Ok((state::load(&d, &p)?, scan(&d)?))).await?;
     let mut report = Report::default();
@@ -30,8 +32,11 @@ pub async fn push(
             }
         }
     }
-    let d = dir.to_path_buf();
-    blocking(move || state::save(&d, &st)).await?;
+    // Saving an untouched state would bind a fresh directory to a mistyped project.
+    if !report.written.is_empty() {
+        let d = dir.to_path_buf();
+        blocking(move || state::save(&d, &st)).await?;
+    }
     match stop {
         Some(e) => Err(e),
         None => Ok(report),

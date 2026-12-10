@@ -33,12 +33,17 @@ pub fn local_path(dir: &Path, doc_path: &str) -> anyhow::Result<PathBuf> {
 
 pub fn scan(dir: &Path) -> anyhow::Result<Vec<LocalFile>> {
     let mut out = Vec::new();
-    walk(dir, "", &mut out)?;
+    walk(dir, "", false, &mut out)?;
     out.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(out)
 }
 
-fn walk(dir: &Path, prefix: &str, out: &mut Vec<LocalFile>) -> anyhow::Result<()> {
+fn walk(
+    dir: &Path,
+    prefix: &str,
+    bad_parent: bool,
+    out: &mut Vec<LocalFile>,
+) -> anyhow::Result<()> {
     let entries = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
     for entry in entries {
         let entry = entry?;
@@ -50,16 +55,17 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<LocalFile>) -> anyhow::Result<()
         }
         let name: String = lossy.nfc().collect();
         let path = format!("{prefix}{name}");
+        let bad_name = bad_parent || raw.to_str().is_none();
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            walk(&entry.path(), &format!("{path}/"), out)?;
+            walk(&entry.path(), &format!("{path}/"), bad_name, out)?;
         } else if kind.is_file() {
             let bytes = std::fs::read(entry.path())
                 .with_context(|| format!("reading {}", entry.path().display()))?;
             out.push(LocalFile {
                 path,
                 bytes,
-                bad_name: raw.to_str().is_none(),
+                bad_name,
             });
         }
     }
@@ -104,6 +110,20 @@ mod tests {
             .map(|f| f.path)
             .collect();
         assert_eq!(paths, ["a.md", "spec/b.md"]);
+    }
+
+    // macOS filesystems refuse non-UTF-8 names, so this can only run on Linux.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bad_directory_name_marks_files_inside() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = tempfile::TempDir::new().unwrap();
+        let sub = d.path().join(std::ffi::OsStr::from_bytes(b"dir_\xff"));
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("note.md"), "x").unwrap();
+        let files = scan(d.path()).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].bad_name, "{}", files[0].path);
     }
 
     #[test]
