@@ -2,6 +2,7 @@ mod common;
 
 use catnap::cli::docs::client::{DocsClient, RemoteDoc, ToolError, resolve_token};
 use catnap::cli::docs::pull::pull;
+use catnap::cli::docs::push::push;
 use catnap::cli::docs::state;
 use catnap::core::auth::Scope;
 use catnap::core::store::Store;
@@ -210,4 +211,113 @@ async fn pull_never_deletes() {
     std::fs::write(dir.path().join("x.md"), "local only").unwrap();
     pull(&c, "CAT", dir.path(), false).await.unwrap();
     assert_eq!(rd(&dir, "x.md"), "local only");
+}
+
+fn wr(dir: &TempDir, p: &str, content: &[u8]) {
+    let f = dir.path().join(p);
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    std::fs::write(f, content).unwrap();
+}
+
+async fn server(c: &DocsClient, p: &str) -> (String, i64) {
+    c.read("CAT", p).await.unwrap()
+}
+
+#[tokio::test]
+async fn push_creates_new_files() {
+    let (_d, _s, c) = client().await;
+    let dir = TempDir::new().unwrap();
+    wr(&dir, "a.md", b"A");
+    wr(&dir, "spec/b.md", b"B");
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["a.md", "spec/b.md"]);
+    assert_eq!(server(&c, "spec/b.md").await, ("B".into(), 1));
+    let st = state::load(dir.path(), "CAT").unwrap();
+    assert_eq!(st.files["a.md"].revision, 1);
+}
+
+#[tokio::test]
+async fn push_skips_unchanged() {
+    let (_d, _s, c) = client().await;
+    let dir = TempDir::new().unwrap();
+    wr(&dir, "a.md", b"A");
+    wr(&dir, "spec/b.md", b"B");
+    push(&c, "CAT", dir.path(), false).await.unwrap();
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert!(r.written.is_empty());
+    assert_eq!(r.unchanged.len(), 2);
+    assert_eq!(server(&c, "a.md").await.1, 1);
+}
+
+#[tokio::test]
+async fn push_uploads_edit() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    let dir = TempDir::new().unwrap();
+    pull(&c, "CAT", dir.path(), false).await.unwrap();
+    wr(&dir, "a.md", b"A edited");
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["a.md"]);
+    assert_eq!(server(&c, "a.md").await, ("A edited".into(), 2));
+}
+
+#[tokio::test]
+async fn push_refuses_server_change() {
+    let (_d, _s, c) = client().await;
+    put(&c, "a.md", "A", None).await;
+    let dir = TempDir::new().unwrap();
+    pull(&c, "CAT", dir.path(), false).await.unwrap();
+    put(&c, "a.md", "server", Some(1)).await;
+    wr(&dir, "a.md", b"local");
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert!(!r.ok());
+    assert_eq!(r.skipped[0].0, "a.md");
+    assert!(r.skipped[0].1.contains("--force"), "{:?}", r.skipped);
+    assert_eq!(server(&c, "a.md").await.0, "server");
+    let r = push(&c, "CAT", dir.path(), true).await.unwrap();
+    assert!(r.ok(), "{:?}", r.skipped);
+    assert_eq!(server(&c, "a.md").await, ("local".into(), 3));
+}
+
+#[tokio::test]
+async fn push_lists_invalid_files() {
+    let (_d, _s, c) = client().await;
+    let dir = TempDir::new().unwrap();
+    wr(&dir, "ok.md", b"fine");
+    wr(&dir, "bad\\name.md", b"x");
+    wr(&dir, "binary.bin", &[0xff, 0xfe, 0x00]);
+    wr(&dir, "big.md", &vec![b'a'; 512 * 1024 + 1]);
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["ok.md"]);
+    let mut bad: Vec<&str> = r.skipped.iter().map(|(p, _)| p.as_str()).collect();
+    bad.sort();
+    assert_eq!(bad, ["bad\\name.md", "big.md", "binary.bin"]);
+    assert_eq!(c.list("CAT").await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn push_nfd_name_no_duplicate() {
+    let (_d, _s, c) = client().await;
+    put(&c, "caf\u{e9}.md", "v1", None).await;
+    let dir = TempDir::new().unwrap();
+    pull(&c, "CAT", dir.path(), false).await.unwrap();
+    std::fs::remove_file(dir.path().join("caf\u{e9}.md")).unwrap();
+    wr(&dir, "cafe\u{301}.md", b"v2");
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert_eq!(r.written, ["caf\u{e9}.md"]);
+    assert_eq!(c.list("CAT").await.unwrap().len(), 1);
+    assert_eq!(server(&c, "caf\u{e9}.md").await.0, "v2");
+}
+
+#[tokio::test]
+async fn push_waits_out_rate_limit() {
+    let (_d, _s, c) = client().await;
+    let dir = TempDir::new().unwrap();
+    for i in 0..22 {
+        wr(&dir, &format!("f{i:02}.md"), format!("{i}").as_bytes());
+    }
+    let r = push(&c, "CAT", dir.path(), false).await.unwrap();
+    assert!(r.ok(), "{:?}", r.skipped);
+    assert_eq!(r.written.len(), 22);
+    assert_eq!(c.list("CAT").await.unwrap().len(), 22);
 }

@@ -7,7 +7,7 @@ use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{ClientInitializeError, RoleClient, RunningService};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::{
-    AuthRequiredError, HttpStatusError, StreamableHttpClientTransportConfig,
+    AuthRequiredError, HttpStatusError, StreamableHttpClientTransportConfig, StreamableHttpError,
 };
 use serde_json::{Map, Value, json};
 
@@ -216,7 +216,12 @@ fn in_chain<'a, T: std::error::Error + 'static>(
 }
 
 fn http_429(e: &(dyn std::error::Error + 'static)) -> Option<u64> {
-    let h = in_chain::<HttpStatusError>(e).filter(|h| h.status == 429)?;
+    // HttpStatus is `#[error(transparent)]`, so the status sits behind the enum, not in the chain.
+    let h = match in_chain::<StreamableHttpError<reqwest::Error>>(e) {
+        Some(StreamableHttpError::HttpStatus(h)) => Some(h),
+        _ => in_chain::<HttpStatusError>(e),
+    }
+    .filter(|h| h.status == 429)?;
     let secs = h.retry_after.as_deref().and_then(|s| s.trim().parse().ok());
     Some(secs.unwrap_or(1).max(1))
 }
