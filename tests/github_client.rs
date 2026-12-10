@@ -173,3 +173,40 @@ async fn debug_hides_token() {
     let m = GhMock::start().await;
     assert!(!format!("{:?}", client(&m)).contains("t0k"));
 }
+
+fn env_of(pairs: &[(&str, String)]) -> impl Fn(&str) -> Option<String> + use<> {
+    let pairs: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect();
+    move |k| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+}
+
+#[test]
+fn token_from_file_env() {
+    let mut f = tempfile::NamedTempFile::new().unwrap();
+    std::io::Write::write_all(&mut f, b"ghp_x\n").unwrap();
+    let env = env_of(&[(
+        "CATNAP_GITHUB_TOKEN_FILE",
+        f.path().to_str().unwrap().into(),
+    )]);
+    let t = catnap::github::token_from("CATNAP_GITHUB_TOKEN", &env).unwrap();
+    assert_eq!(t.as_deref(), Some("ghp_x"));
+}
+
+#[test]
+fn token_env_wins_over_file() {
+    let env = env_of(&[
+        ("CATNAP_GITHUB_TOKEN", "ghp_env".into()),
+        ("CATNAP_GITHUB_TOKEN_FILE", "/nonexistent".into()),
+    ]);
+    let t = catnap::github::token_from("CATNAP_GITHUB_TOKEN", &env).unwrap();
+    assert_eq!(t.as_deref(), Some("ghp_env"));
+}
+
+#[test]
+fn unreadable_token_file_errors() {
+    let env = env_of(&[("CATNAP_GITHUB_TOKEN_FILE", "/nonexistent/token".into())]);
+    let e = catnap::github::token_from("CATNAP_GITHUB_TOKEN", &env).unwrap_err();
+    assert!(e.to_string().contains("CATNAP_GITHUB_TOKEN_FILE"), "{e}");
+}
