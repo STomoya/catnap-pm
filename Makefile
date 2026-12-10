@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help run build fmt lint test deny footprint check licenses docker up down logs clean
+.PHONY: help run build build-linux-x86_64 build-linux-aarch64 build-macos fmt lint test deny footprint check licenses docker up down logs clean
 
 help: ## Print all targets and descriptions
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -9,6 +9,20 @@ run: ## cargo run with a dev config (127.0.0.1, ./dev-data, debug logging)
 
 build: ## Release build for the host platform
 	cargo build --release
+
+CROSS_CHECK = @command -v cross >/dev/null || { echo "cross not found; install with: cargo install cross --locked (needs Docker or Podman)"; exit 1; }
+
+build-linux-x86_64: ## Static musl release build for Linux x86_64 via cross
+	$(CROSS_CHECK)
+	cross build --release --locked --target x86_64-unknown-linux-musl
+
+build-linux-aarch64: ## Static musl release build for Linux aarch64 (Raspberry Pi) via cross
+	$(CROSS_CHECK)
+	cross build --release --locked --target aarch64-unknown-linux-musl
+
+build-macos: ## Release build for aarch64-apple-darwin (Apple Silicon Macs only)
+	@[ "$$(uname -s)" = Darwin ] && [ "$$(uname -m)" = arm64 ] || { echo "build-macos runs only on an Apple Silicon Mac (this is $$(uname -s) $$(uname -m))"; exit 1; }
+	cargo build --release --locked --target aarch64-apple-darwin
 
 fmt: ## cargo fmt (writes changes)
 	cargo fmt

@@ -1,0 +1,29 @@
+# Install: see README "Linux (systemd)". Maintenance commands run as the same user,
+# for example: sudo -u catnap catnap token create --name claude-code --scope write
+[Unit]
+Description=Catnap project management
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=catnap
+Group=catnap
+ExecStart=/usr/local/bin/catnap serve
+Environment=CATNAP_CONFIG=/etc/catnap/catnap.toml
+# Optional, mode 0600: CATNAP_GITHUB_TOKEN=...
+EnvironmentFile=-/etc/catnap/env
+StateDirectory=catnap
+StateDirectoryMode=0700
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target
