@@ -28,7 +28,9 @@ fn notices() -> String {
 }
 
 fn crate_section(doc: &str) -> &str {
-    let start = doc.find("<!-- crates:begin -->").expect("crates:begin marker");
+    let start = doc
+        .find("<!-- crates:begin -->")
+        .expect("crates:begin marker");
     let end = doc.find("<!-- crates:end -->").expect("crates:end marker");
     &doc[start..end]
 }
@@ -40,7 +42,12 @@ fn vendored_files_have_entries() {
     let mut all = Vec::new();
     files(Path::new(VENDOR), &mut all);
     for p in all {
-        let rel = p.strip_prefix(VENDOR).unwrap().to_str().unwrap().to_string();
+        let rel = p
+            .strip_prefix(VENDOR)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
         if rel == "VERSIONS" {
             continue;
         }
@@ -50,7 +57,10 @@ fn vendored_files_have_entries() {
             "{rel}: no matching SHA-256 line in VERSIONS"
         );
         let dir = format!("{VENDOR}/{}/", rel.split('/').next().unwrap());
-        assert!(doc.contains(&dir), "{rel}: THIRD_PARTY.md has no entry for {dir}");
+        assert!(
+            doc.contains(&dir),
+            "{rel}: THIRD_PARTY.md has no entry for {dir}"
+        );
     }
 }
 

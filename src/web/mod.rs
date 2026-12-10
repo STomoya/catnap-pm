@@ -20,8 +20,8 @@ use crate::core::Error;
 use crate::core::store::Store;
 use crate::mcp;
 use crate::web::pages::{
-    activity, board, calendar, clipboard, docs, gantt, list, login, notes, projects, search,
-    settings, sync, task, today,
+    activity, board, calendar, clipboard, docs, gantt, licenses, list, login, notes, projects,
+    search, settings, sync, task, today,
 };
 
 /// Shared state for the browser routes.
@@ -92,6 +92,7 @@ pub fn router_with(
         .route("/ui/tasks/{key}/move", post(board::move_card))
         .route("/ui/filters", post(list::save_filter_route))
         .route("/settings", get(settings::settings))
+        .route("/licenses", get(licenses::licenses))
         .route("/activity", get(activity::activity))
         .route("/p/{key}/docs", get(docs::docs))
         .route("/p/{key}/gantt", get(gantt::gantt_page))

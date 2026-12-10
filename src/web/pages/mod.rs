@@ -9,6 +9,7 @@ pub fn from_textarea(text: &str) -> String {
 pub mod clipboard;
 pub mod docs;
 pub mod gantt;
+pub mod licenses;
 pub mod list;
 pub mod login;
 pub mod notes;
