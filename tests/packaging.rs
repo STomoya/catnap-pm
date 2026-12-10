@@ -33,3 +33,27 @@ fn compose_never_publishes_all_interfaces() {
         assert!(!port.starts_with("0.0.0.0:"), "all-interfaces mapping: {l}");
     }
 }
+
+fn compose() -> String {
+    fs::read_to_string("compose.yaml").unwrap()
+}
+
+#[test]
+fn compose_allows_loopback_hosts() {
+    let c = compose();
+    let line = c
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("CATNAP_ALLOWED_HOSTS:"))
+        .expect("compose sets CATNAP_ALLOWED_HOSTS");
+    for h in ["localhost", "127.0.0.1"] {
+        assert!(line.contains(h), "allowed hosts lack {h}: {line}");
+    }
+}
+
+#[test]
+fn compose_replica_volume_owned_by_litestream_user() {
+    let c = compose();
+    assert!(c.contains("chown 10001:10001 /replica"), "no replica chown");
+    assert!(c.contains("condition: service_completed_successfully"));
+}

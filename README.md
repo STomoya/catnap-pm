@@ -142,7 +142,7 @@ docker compose exec catnap /catnap set-password
 docker compose exec catnap /catnap token create --name claude-code --scope write
 ```
 
-- **Port mapping.** `compose.yaml` publishes on `127.0.0.1:8787`. To reach it over a VPN, change it to the host's VPN address, for example `"10.8.0.2:8787:8787"`. Never use a bare `"8787:8787"`: that publishes on every interface.
+- **Port mapping.** `compose.yaml` publishes on `127.0.0.1:8787`. To reach it over a VPN, change it to the host's VPN address, for example `"10.8.0.2:8787:8787"`, and add that address (or your tailnet name) to `CATNAP_ALLOWED_HOSTS`; any other `Host` gets 421. Never use a bare `"8787:8787"`: that publishes on every interface.
 - **Time zone.** The image has no zone database of its own, so `system` means UTC. Set `CATNAP_TIMEZONE` (the sample uses `Asia/Tokyo`).
 - **Secrets.** Never bake them into the image. Use environment variables or Docker secrets with `CATNAP_GITHUB_TOKEN_FILE` and `CATNAP_PASSWORD_HASH_FILE` (see the commented lines in `compose.yaml`).
 - **Volumes.** Data lives in the named volume `catnap-data`. On Docker Desktop for Mac, keep it a named volume: bind mounts to a host folder are slow and can corrupt SQLite's WAL.
@@ -159,10 +159,20 @@ docker compose --profile litestream up -d                     # continuous repli
 
 Restore drill (do it once before you need it):
 
-1. Stop catnap (`systemctl stop catnap`, `catnap service uninstall`, or `make down`).
+1. Stop catnap (`systemctl stop catnap` or `catnap service uninstall`).
 2. Copy the backup over `<data_dir>/catnap.db` and delete any `catnap.db-wal` and `catnap.db-shm` next to it.
 3. Make it owned by the service user with mode 0600 (`chown catnap: … && chmod 0600 …`).
 4. Start catnap and check a task you know exists.
+
+In Docker the image has no shell, so restore through a throwaway container. The volume name is prefixed with the compose project (the directory name); `docker volume ls` shows it.
+
+```sh
+docker compose cp catnap:/data/backup.db ./backup.db       # while running: copy a backup out
+docker compose stop catnap
+docker run --rm -v <project>_catnap-data:/data -v "$PWD":/b alpine sh -c \
+  'cp /b/backup.db /data/catnap.db && rm -f /data/catnap.db-wal /data/catnap.db-shm && chown 10001:10001 /data/catnap.db && chmod 600 /data/catnap.db'
+docker compose start catnap
+```
 
 Backups hold everything, including every stored version of every note. Keep them on encrypted storage.
 
