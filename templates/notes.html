@@ -15,7 +15,7 @@
 <main class="page">
 <nav class="pn narrow f" aria-label="{% if trash %}Trash{% else %}Notes{% endif %}">
 <span class="pt acc">{% if trash %}Trash{% else %}Notes{% endif %} · {{ notes.len() }}</span>
-{% for n in notes %}<div class="ln"><a class="grow wrap" href="/notes?id={{ n.id }}">{% if n.pinned %}★ {% endif %}{{ n.title }}</a>{% for t in n.tags %}<span class="chip">{{ t }}</span>{% endfor %}</div>{% endfor %}
+{% for n in notes %}<div class="ln"><a class="grow wrap" href="/notes?id={{ n.id }}">{% if n.pinned %}★ {% endif %}{{ n.title }}</a>{% for t in n.tags %}<span class="chip tag">{{ t }}</span>{% endfor %}</div>{% endfor %}
 {% if notes.is_empty() %}<p class="m">No notes.</p>{% endif %}
 </nav>
 {% if let Some(v) = viewed %}
