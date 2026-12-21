@@ -153,7 +153,9 @@ table.tb { border-collapse: collapse; width: 100%; }
 dialog.dialog::backdrop { background: rgb(0 0 0 / 50%); }
 
 /* Gantt (Frappe Gantt): violated bars in the danger colour, baselines as a thin strip under each bar */
-.gantt-page #gantt { border: 1px solid var(--line); overflow: auto; }
+.gantt-page #gantt { flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); overflow: auto; }
+/* Frappe's popup lives inside this scroll box, so a short chart clips it; the floor gives it room and the user can drag it taller. */
+.gantt-page .gantt-container { min-height: 60vh; resize: vertical; }
 .gantt-page .bar-wrapper.violated .bar { fill: var(--danger); }
 .gantt-page rect.baseline { fill: var(--muted); opacity: .7; pointer-events: none; }
 .violations { margin: 0; padding-left: 0; list-style: none; }
