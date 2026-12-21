@@ -39,6 +39,7 @@ async fn nav_tabs_and_keys() {
             ("Calendar", "3"),
             ("Gantt", "4"),
             ("Docs", "7"),
+            ("Projects", "0"),
             ("Today", "5"),
             ("Activity", "6"),
             ("Notes", "8"),
@@ -56,6 +57,7 @@ async fn nav_tabs_and_keys() {
     );
     let html = body(get_as(&a, "/p/CAT/calendar", &au).await).await;
     assert!(html.contains(r#"data-key="3" aria-current="page">Calendar"#));
+    assert!(html.contains(r#"0</span>–<span class="k">8"#));
     let html = body(get_as(&a, "/today", &au).await).await;
     assert!(html.contains(r#"data-key="5" aria-current="page">Today"#));
     assert!(html.contains(r#"1</span>–<span class="k">8"#));
