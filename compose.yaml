@@ -7,12 +7,12 @@ services:
     # and add that address (or your tailnet name) to CATNAP_ALLOWED_HOSTS below.
     # Never use a bare "8787:8787": that publishes on every interface.
     ports:
-      - "127.0.0.1:8787:8787"
+      - "${HOST:-127.0.0.1}:8787:8787"
     environment:
       # The image has no zone database of its own; "system" would mean UTC.
-      CATNAP_TIMEZONE: Asia/Tokyo
+      CATNAP_TIMEZONE: ${CATNAP_TIMEZONE:-Asia/Tokyo}
       # Inside the container the bind address is 0.0.0.0, so list every Host the browser will use.
-      CATNAP_ALLOWED_HOSTS: localhost,127.0.0.1
+      CATNAP_ALLOWED_HOSTS: ${CATNAP_ALLOWED_HOSTS:-localhost,127.0.0.1}
       # CATNAP_PUBLIC_URL: https://catnap.example.ts.net
       # CATNAP_GITHUB_TOKEN_FILE: /run/secrets/github_token
       # CATNAP_PASSWORD_HASH_FILE: /run/secrets/password_hash
