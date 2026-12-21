@@ -208,11 +208,14 @@ fn validate_new(p: &mut NewProject) -> Result<(), Error> {
     Ok(())
 }
 
-/// Checks `owner/repo` form (two non-empty parts of `[A-Za-z0-9_.-]`) and returns it lowercased,
+/// Checks `owner/repo` form (two non-empty parts of `[A-Za-z0-9_.-]`, neither `.` nor `..`) and returns it lowercased,
 /// because GitHub treats repo names case-insensitively and links are matched by exact text.
 pub fn validate_repo(repo: &str) -> Result<String, Error> {
+    // GitHub forbids `.` and `..` as names, and in a URL they would climb out of `/repos/`.
     let part_ok = |s: &str| {
         !s.is_empty()
+            && s != "."
+            && s != ".."
             && s.chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     };

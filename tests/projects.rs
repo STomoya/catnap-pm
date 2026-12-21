@@ -81,7 +81,10 @@ async fn bad_key_rejected() {
 #[tokio::test]
 async fn bad_repo_rejected() {
     let (_d, s) = store();
-    for r in ["noslash", "a/b/c", "/b", "a/", "a b/c", "o/r!"] {
+    // `.` and `..` parts would let the URL escape `/repos/` once dot segments are resolved.
+    for r in [
+        "noslash", "a/b/c", "/b", "a/", "a b/c", "o/r!", "../..", "a/..", "./b", "a/.",
+    ] {
         let p = NewProject {
             default_repo: Some(r.into()),
             ..np("CAT")
