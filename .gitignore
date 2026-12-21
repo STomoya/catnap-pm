@@ -1,3 +1,4 @@
 /target
 /dev-data
 /local
+.env
