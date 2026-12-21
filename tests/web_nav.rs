@@ -38,9 +38,9 @@ async fn nav_tabs_and_keys() {
             ("List", "2"),
             ("Calendar", "3"),
             ("Gantt", "4"),
+            ("Docs", "7"),
             ("Today", "5"),
             ("Activity", "6"),
-            ("Docs", "7"),
             ("Notes", "8"),
         ])
     );
@@ -59,4 +59,23 @@ async fn nav_tabs_and_keys() {
     let html = body(get_as(&a, "/today", &au).await).await;
     assert!(html.contains(r#"data-key="5" aria-current="page">Today"#));
     assert!(html.contains(r#"1</span>–<span class="k">8"#));
+}
+
+#[tokio::test]
+async fn global_tabs_keep_the_project() {
+    let a = app().await;
+    let au = login(&a).await;
+    project(&a.store, "CAT").await;
+    let html = body(get_as(&a, "/p/CAT/board", &au).await).await;
+    assert!(html.contains(r#"<span class="sep" aria-hidden="true"></span>"#));
+    for path in ["/today", "/activity", "/notes"] {
+        assert!(html.contains(&format!(r#"href="{path}?project=CAT""#)));
+        let html = body(get_as(&a, &format!("{path}?project=CAT"), &au).await).await;
+        assert!(html.contains(r#"href="/p/CAT/board""#), "{path}");
+    }
+    for path in ["/activity", "/notes"] {
+        let html = body(get_as(&a, &format!("{path}?project=DOG"), &au).await).await;
+        assert!(!html.contains("/p/DOG/"), "{path}");
+        assert!(html.contains(r#"href="/projects""#), "{path}");
+    }
 }

@@ -124,6 +124,7 @@ pub struct FeedQuery {
     actor: Option<String>,
     task: Option<String>,
     before: Option<i64>,
+    project: Option<String>,
 }
 
 impl FeedQuery {
@@ -177,8 +178,10 @@ pub async fn activity(
     Query(q): Query<FeedQuery>,
 ) -> Response {
     let run = async {
+        let mut chrome = Chrome::load(&st, &s, &headers, "activity", uri.to_string(), None).await?;
+        chrome.keep(q.project.clone());
         Ok::<_, Error>(ActivityPage {
-            chrome: Chrome::load(&st, &s, &headers, "activity", uri.to_string(), None).await?,
+            chrome,
             actor: non_empty(&q.actor).unwrap_or_default(),
             task: non_empty(&q.task).unwrap_or_default(),
             feed: feed(&st, &s, &q).await?,

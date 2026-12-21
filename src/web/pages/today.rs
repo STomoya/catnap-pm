@@ -72,7 +72,8 @@ pub async fn today_page(
             .filter(|t| t.due_date == Some(today))
             .collect();
         let due_total = due_today.len();
-        let chrome = Chrome::load(&st, &s, &headers, "today", uri.to_string(), None).await?;
+        let mut chrome = Chrome::load(&st, &s, &headers, "today", uri.to_string(), None).await?;
+        chrome.keep(project.as_ref().map(|p| p.to_string()));
         Ok::<_, Error>(TodayPage {
             chrome,
             today: today.to_string(),
