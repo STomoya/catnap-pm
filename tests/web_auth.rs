@@ -4,6 +4,7 @@ use axum::body::Body;
 use axum::http::StatusCode;
 use catnap::core::auth::{self, Scope};
 use common::web::*;
+use tower::ServiceExt;
 
 /// Every route behind the session. Later tasks append theirs: (method, path).
 const ROUTES: &[(&str, &str)] = &[
@@ -155,6 +156,41 @@ async fn login_rate_limited_globally() {
         post_login(&a, PASSWORD).await.status(),
         StatusCode::TOO_MANY_REQUESTS
     );
+}
+
+// Each check costs ~19 MiB of Argon2 memory, so the limit must hold for parallel attempts too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_failed_logins_cannot_exceed_the_limit() {
+    let a = app_with(|c| c.auth.login_failures_per_minute = 3).await;
+    set_pw(&a).await;
+    let attempts: Vec<_> = (0..20)
+        .map(|_| {
+            let r = req("POST", "/login")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("password=nope"))
+                .unwrap();
+            tokio::spawn(a.router.clone().oneshot(r))
+        })
+        .collect();
+    let mut checked = 0;
+    for t in attempts {
+        if t.await.unwrap().unwrap().status() == StatusCode::UNPROCESSABLE_ENTITY {
+            checked += 1;
+        }
+    }
+    assert!(checked <= 3, "{checked} password checks ran");
+}
+
+#[tokio::test]
+async fn successful_logins_do_not_use_up_the_limit() {
+    let a = app_with(|c| c.auth.login_failures_per_minute = 2).await;
+    set_pw(&a).await;
+    for _ in 0..5 {
+        assert_eq!(
+            post_login(&a, PASSWORD).await.status(),
+            StatusCode::SEE_OTHER
+        );
+    }
 }
 
 #[tokio::test]

@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use askama::Template;
 use axum::Form;
 use axum::extract::{Path, State};
@@ -12,6 +10,7 @@ use crate::core::auth::{NewToken, Scope, TokenInfo, create_token, list_tokens, r
 use crate::core::sessions::check_password;
 use crate::web::AppState;
 use crate::web::error::{UiError, message_of, status_of};
+use crate::web::pages::login::{charge_attempt, refund_attempt};
 use crate::web::pages::{Chrome, page};
 use crate::web::session::{Hx, Session};
 
@@ -94,24 +93,14 @@ pub async fn mint(
 async fn mint_token(st: &AppState, s: &Session, f: MintForm) -> Result<NewToken, Error> {
     let scope = Scope::parse(&f.scope)
         .map_err(|_| Error::Validation("scope must be read or write".into()))?;
-    let limited = st
-        .login_bucket
-        .lock()
-        .ok()
-        .and_then(|mut b| b.exhausted(Instant::now()));
-    if let Some(retry) = limited {
-        return Err(Error::RateLimited {
-            retry_after_seconds: retry,
-        });
+    charge_attempt(st).map_err(|retry| Error::RateLimited {
+        retry_after_seconds: retry,
+    })?;
+    let checked = check_password(&st.store, s.user_id, f.password).await;
+    if !matches!(checked, Err(Error::Validation(_))) {
+        refund_attempt(st);
     }
-    if let Err(e) = check_password(&st.store, s.user_id, f.password).await {
-        if matches!(e, Error::Validation(_))
-            && let Ok(mut b) = st.login_bucket.lock()
-        {
-            let _ = b.take(Instant::now());
-        }
-        return Err(e);
-    }
+    checked?;
     create_token(&st.store, s.user_id, f.name.trim(), scope).await
 }
 
