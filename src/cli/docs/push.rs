@@ -9,9 +9,6 @@ use super::{Report, blocking};
 use crate::core::documents::normalize_path;
 use crate::core::types::ProjectKey;
 
-// The schema's per-version ceiling; the server may be configured lower and will say so.
-const MAX_BYTES: usize = 512 * 1024;
-
 pub async fn push(
     c: &DocsClient,
     project: &str,
@@ -48,7 +45,7 @@ fn check(f: &LocalFile) -> Result<&str, String> {
         return Err("file name is not valid UTF-8".into());
     }
     normalize_path(&f.path).map_err(|e| e.to_string())?;
-    if f.bytes.len() > MAX_BYTES {
+    if f.too_large {
         return Err("larger than 512 KiB; split it into several documents".into());
     }
     let text = std::str::from_utf8(&f.bytes).map_err(|_| "not UTF-8 text".to_string())?;

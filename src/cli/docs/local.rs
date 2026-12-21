@@ -8,12 +8,17 @@ use super::state::STATE_FILE;
 // Documents may be dotfiles, so only VCS metadata and Finder litter are left out.
 const IGNORED: &[&str] = &[".git", ".hg", ".svn", ".DS_Store"];
 
+// The schema's per-version ceiling; the server may be configured lower and will say so.
+pub const MAX_BYTES: usize = 512 * 1024;
+
 pub struct LocalFile {
     // NFC, `/`-separated, relative to the sync directory.
     pub path: String,
     pub bytes: Vec<u8>,
     // The name on disk is not UTF-8, so `path` is lossy and must not be uploaded.
     pub bad_name: bool,
+    // Over `MAX_BYTES`: left unread, so a wrong `--dir` full of build output cannot fill memory.
+    pub too_large: bool,
 }
 
 pub fn local_path(dir: &Path, doc_path: &str) -> anyhow::Result<PathBuf> {
@@ -60,12 +65,18 @@ fn walk(
         if kind.is_dir() {
             walk(&entry.path(), &format!("{path}/"), bad_name, out)?;
         } else if kind.is_file() {
-            let bytes = std::fs::read(entry.path())
-                .with_context(|| format!("reading {}", entry.path().display()))?;
+            let too_large = entry.metadata()?.len() > MAX_BYTES as u64;
+            let bytes = if too_large {
+                Vec::new()
+            } else {
+                std::fs::read(entry.path())
+                    .with_context(|| format!("reading {}", entry.path().display()))?
+            };
             out.push(LocalFile {
                 path,
                 bytes,
                 bad_name,
+                too_large,
             });
         }
     }
@@ -124,6 +135,20 @@ mod tests {
         let files = scan(d.path()).unwrap();
         assert_eq!(files.len(), 1);
         assert!(files[0].bad_name, "{}", files[0].path);
+    }
+
+    #[test]
+    fn oversized_file_is_flagged_without_reading_it() {
+        let d = tempfile::TempDir::new().unwrap();
+        let f = std::fs::File::create(d.path().join("big.bin")).unwrap();
+        f.set_len(MAX_BYTES as u64 + 1).unwrap();
+        std::fs::write(d.path().join("ok.md"), vec![b'a'; MAX_BYTES]).unwrap();
+        let files = scan(d.path()).unwrap();
+        assert_eq!(files[0].path, "big.bin");
+        assert!(files[0].too_large);
+        assert!(files[0].bytes.is_empty());
+        assert!(!files[1].too_large);
+        assert_eq!(files[1].bytes.len(), MAX_BYTES);
     }
 
     #[test]
