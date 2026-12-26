@@ -12,7 +12,7 @@ use crate::core::projects::{
 use crate::core::types::ProjectKey;
 use crate::web::AppState;
 use crate::web::error::UiError;
-use crate::web::pages::{Chrome, non_empty, page};
+use crate::web::pages::{Chrome, from_textarea, non_empty, page};
 use crate::web::session::{Hx, Session};
 
 #[derive(Template)]
@@ -67,7 +67,7 @@ pub async fn create(
     let input = NewProject {
         key: f.key.trim().to_string(),
         name: f.name.trim().to_string(),
-        description: non_empty(&f.description),
+        description: non_empty(&f.description).map(|d| from_textarea(&d)),
         default_repo: non_empty(&f.default_repo),
     };
     match create_project(&st.store, &s.ctx(), input).await {
@@ -142,7 +142,7 @@ pub async fn save(
         let key = ProjectKey::parse(&key)?;
         let patch = ProjectPatch {
             name: Some(f.name.trim().to_string()),
-            description: Some(f.description.unwrap_or_default().trim().to_string()),
+            description: Some(from_textarea(f.description.unwrap_or_default().trim())),
             default_repo: Some(non_empty(&f.default_repo)),
         };
         update_project(&st.store, &s.ctx(), &key, patch).await

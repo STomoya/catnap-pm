@@ -122,3 +122,35 @@ async fn settings_requires_csrf() {
         None
     );
 }
+
+#[tokio::test]
+async fn description_line_breaks_are_stored_as_lf() {
+    let a = app().await;
+    let au = login(&a).await;
+    post_form(
+        &a,
+        "/projects",
+        &[("key", "CAT"), ("name", "Cats"), ("description", "a\r\nb")],
+        &au,
+    )
+    .await;
+    assert_eq!(
+        get_project(&a.store, &cat()).await.unwrap().description,
+        "a\nb"
+    );
+    post_form(
+        &a,
+        "/ui/projects/CAT",
+        &[
+            ("name", "Cats"),
+            ("description", "c\r\nd"),
+            ("default_repo", ""),
+        ],
+        &au,
+    )
+    .await;
+    assert_eq!(
+        get_project(&a.store, &cat()).await.unwrap().description,
+        "c\nd"
+    );
+}
