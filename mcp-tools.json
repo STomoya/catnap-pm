@@ -69,7 +69,7 @@
     },
     {
       "name": "list_tasks",
-      "description": "List tasks matching a filter. Brief rows by default (including revision, and subtask_progress for parents), so it is cheap to call. Use get_task for details.",
+      "description": "List tasks matching a filter. Brief rows by default (including revision, is_milestone, and subtask_progress for parents), so it is cheap to call. Use get_task for details.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

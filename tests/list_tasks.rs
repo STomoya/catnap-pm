@@ -437,3 +437,18 @@ async fn list_rows_carry_revision_and_progress() {
     assert_eq!(row["revision"], 1);
     assert_eq!(row["subtask_progress"], json!({"done":0,"total":1}));
 }
+
+#[tokio::test]
+async fn list_rows_flag_milestones() {
+    let (_d, s) = setup().await;
+    mk(&s, |t| t.is_milestone = Some(true)).await;
+    mk(&s, |_| {}).await;
+    let page = tasks::list_tasks(&s, &me(), query(json!({}), Sort::Priority, 50, None))
+        .await
+        .unwrap();
+    let flag = |k: &str| {
+        let t = page.tasks.iter().find(|t| t.key == k).unwrap();
+        serde_json::to_value(t).unwrap()["is_milestone"].clone()
+    };
+    assert_eq!((flag("CAT-1"), flag("CAT-2")), (json!(true), json!(false)));
+}
