@@ -241,7 +241,7 @@
     },
     {
       "name": "create_task",
-      "description": "Create a task. Returns its key and revision. Pass idempotency_key so a retry after a timeout does not create a duplicate. Leave dates unset unless the user gave them. The server rejects start_date > due_date.",
+      "description": "Create a task. Returns the task with its key, revision and saved depends_on. Pass idempotency_key so a retry after a timeout does not create a duplicate. Leave dates unset unless the user gave them. The server rejects start_date > due_date.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -361,7 +361,7 @@
     },
     {
       "name": "update_task",
-      "description": "Change any subset of a task's fields. Omitted fields are untouched; null clears a nullable field (dates, parent, estimate). Pass expected_revision to fail instead of overwriting a concurrent edit; it is required when add_actual_minutes is present. Returns the new revision, so you can chain another update without re-reading. Archiving a task also archives its subtasks; unarchiving restores those archived with it. Rejects dependency and parent cycles. `changed` lists other tasks this update also modified (shifted dependents, cascaded subtasks); it is empty for an edit that touches only this task.",
+      "description": "Change any subset of a task's fields. Omitted fields are untouched; null clears a nullable field (dates, parent, estimate). Pass expected_revision to fail instead of overwriting a concurrent edit; it is required when add_actual_minutes is present. Returns the new revision and the saved depends_on, so you can chain another update without re-reading. Archiving a task also archives its subtasks; unarchiving restores those archived with it. Rejects dependency and parent cycles. `changed` lists other tasks this update also modified (shifted dependents, cascaded subtasks); it is empty for an edit that touches only this task.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

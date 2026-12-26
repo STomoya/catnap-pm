@@ -54,6 +54,9 @@ pub struct Task {
     pub updated_at: String,
     pub completed_at: Option<String>,
     pub archived_at: Option<String>,
+    /// Set only in create and update responses, so a write confirms its dependencies without a `get_task`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<Vec<deps::DepLink>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -195,6 +198,11 @@ fn create_in_tx(tx: &mut Tx, v: &ValidNewTask) -> Result<Task, Error> {
     let mut diff = create_diff(&task);
     diff.added_removed("dependencies", added, Vec::new());
     tx.event("task", id, "create", Some(&diff), None)?;
+    with_deps(tx.conn(), id, task)
+}
+
+fn with_deps(conn: &Connection, id: i64, mut task: Task) -> Result<Task, Error> {
+    task.depends_on = Some(deps::dependencies(conn, id)?.depends_on);
     Ok(task)
 }
 
@@ -387,6 +395,7 @@ pub(crate) fn load_task(conn: &Connection, r: TaskRow) -> Result<Task, Error> {
         body: r.body,
         sort_order: r.sort_order,
         is_milestone: r.is_milestone,
+        depends_on: None,
         estimate_minutes: r.estimate_minutes,
         actual_minutes: r.actual_minutes,
         created_by: r.created_by,
@@ -811,7 +820,7 @@ pub(crate) fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<
     diff.added_removed("dependencies", deps_added, deps_removed);
     if diff.is_empty() {
         return Ok(TaskWrite {
-            task: old_task,
+            task: with_deps(tx.conn(), id, old_task)?,
             changed: Vec::new(),
         });
     }
@@ -840,6 +849,7 @@ pub(crate) fn apply_update(tx: &mut Tx, key: &TaskKey, p: ValidPatch) -> Result<
         tx.conn(),
         store::tasks::get_by_id(tx.conn(), id)?.ok_or_else(|| vanished(id))?,
     )?;
+    let task = with_deps(tx.conn(), id, task)?;
     Ok(TaskWrite { task, changed })
 }
 
