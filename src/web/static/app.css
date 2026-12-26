@@ -42,14 +42,16 @@ code { background: var(--surface); border: 1px solid var(--line); padding: 0 4px
 .hidden { display: none !important; }
 
 /* Header, nav, toolbar, footer key hints */
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--surface); position: sticky; top: 0; z-index: 3; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--ink); text-decoration: none; }
 .brand img { width: 26px; height: 26px; }
 .nav { display: flex; flex-wrap: wrap; flex: 1; }
 .tab { display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 8px; color: var(--ink); text-decoration: none; border-bottom: 2px solid transparent; }
+.nav .sep { width: 1px; margin: 8px 6px; background: var(--border); }
+.sep ~ .tab:not([aria-current]) { color: var(--muted); }
 .tab[aria-current] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 700; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 3px 12px; border-bottom: 1px solid var(--line); }
-.keys { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 3px 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 18px; margin-top: auto; }
+.keys { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 3px 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 18px; margin-top: auto; background: var(--surface); position: sticky; bottom: 0; z-index: 3; }
 .k { display: inline-block; min-width: 12px; text-align: center; padding: 0 4px; background: var(--ink); color: var(--bg); font-weight: 700; border-radius: 2px; font-size: 12px; line-height: 16px; }
 main.page { flex: 1; display: flex; flex-wrap: wrap; gap: 18px 10px; padding: 18px 12px 10px; align-items: flex-start; }
 
@@ -67,6 +69,7 @@ label.ck { display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
 input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }
 .i { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border: 1px solid var(--border); }
+.chip.tag { font-size: 11px; line-height: 16px; }
 
 /* Panels: boxed, title sits in the border; focused panel gets the accent border */
 .pn { position: relative; border: 1px solid var(--border); padding: 12px 8px 8px; min-width: 0; display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; }
@@ -132,7 +135,7 @@ table.tb { border-collapse: collapse; width: 100%; }
 .tr.dir { color: var(--muted); font-weight: 700; }
 .tr.in { padding-left: 16px; }
 .hv { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border-bottom: 1px solid var(--line); }
-.ln { display: flex; gap: 8px; align-items: flex-start; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.ln { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding: 3px 6px; border-bottom: 1px solid var(--line); }
 
 /* Dialog */
 .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 5; }
@@ -150,7 +153,9 @@ table.tb { border-collapse: collapse; width: 100%; }
 dialog.dialog::backdrop { background: rgb(0 0 0 / 50%); }
 
 /* Gantt (Frappe Gantt): violated bars in the danger colour, baselines as a thin strip under each bar */
-.gantt-page #gantt { border: 1px solid var(--line); overflow: auto; }
+.gantt-page #gantt { flex: 1 1 100%; min-width: 0; border: 1px solid var(--line); overflow: auto; }
+/* Frappe's popup lives inside this scroll box, so a short chart clips it; the floor gives it room and the user can drag it taller. */
+.gantt-page .gantt-container { min-height: 60vh; resize: vertical; }
 .gantt-page .bar-wrapper.violated .bar { fill: var(--danger); }
 .gantt-page rect.baseline { fill: var(--muted); opacity: .7; pointer-events: none; }
 .violations { margin: 0; padding-left: 0; list-style: none; }

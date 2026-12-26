@@ -29,15 +29,15 @@
 <a class="tab" href="/p/{{ p }}/list" data-key="2"{% if chrome.is("list") %} aria-current="page"{% endif %}>List</a>
 <a class="tab" href="/p/{{ p }}/calendar" data-key="3"{% if chrome.is("calendar") %} aria-current="page"{% endif %}>Calendar</a>
 <a class="tab" href="/p/{{ p }}/gantt" data-key="4"{% if chrome.is("gantt") %} aria-current="page"{% endif %}>Gantt</a>
+<a class="tab" href="/p/{{ p }}/docs" data-key="7"{% if chrome.is("docs") %} aria-current="page"{% endif %}>Docs</a>
+<span class="sep" aria-hidden="true"></span>
+<a class="tab" href="/projects" data-key="0">Projects</a>
 {% else %}
 <a class="tab" href="/projects" data-key="1"{% if chrome.is("projects") %} aria-current="page"{% endif %}>Projects</a>
 {% endif %}
-<a class="tab" href="/today" data-key="5"{% if chrome.is("today") %} aria-current="page"{% endif %}>Today</a>
-<a class="tab" href="/activity" data-key="6"{% if chrome.is("activity") %} aria-current="page"{% endif %}>Activity</a>
-{% if let Some(p) = chrome.project %}
-<a class="tab" href="/p/{{ p }}/docs" data-key="7"{% if chrome.is("docs") %} aria-current="page"{% endif %}>Docs</a>
-{% endif %}
-<a class="tab" href="/notes" data-key="8"{% if chrome.is("notes") %} aria-current="page"{% endif %}>Notes</a>
+<a class="tab" href="/today{% if let Some(p) = chrome.project %}?project={{ p }}{% endif %}" data-key="5"{% if chrome.is("today") %} aria-current="page"{% endif %}>Today</a>
+<a class="tab" href="/activity{% if let Some(p) = chrome.project %}?project={{ p }}{% endif %}" data-key="6"{% if chrome.is("activity") %} aria-current="page"{% endif %}>Activity</a>
+<a class="tab" href="/notes{% if let Some(p) = chrome.project %}?project={{ p }}{% endif %}" data-key="8"{% if chrome.is("notes") %} aria-current="page"{% endif %}>Notes</a>
 </nav>
 {% if let Some(p) = chrome.project %}
 <form method="post" action="/ui/sync" hx-post="/ui/sync" hx-target="#sync-status" hx-swap="innerHTML">
@@ -65,6 +65,6 @@
 {% block toolbar %}{% endblock %}
 <div id="flash" role="status" aria-live="polite"></div>
 {% block main %}{% endblock %}
-<footer class="keys">{% block keys %}{% endblock %}<span class="grow"></span><span><span class="k">1</span>–<span class="k">8</span> views</span><span><span class="k">/</span> search</span><span><span class="k">c</span> clipboard</span><span><span class="k">?</span> help</span></footer>
+<footer class="keys">{% block keys %}{% endblock %}<span class="grow"></span><span><span class="k">{% if chrome.project.is_some() %}0{% else %}1{% endif %}</span>–<span class="k">8</span> views</span><span><span class="k">/</span> search</span><span><span class="k">c</span> clipboard</span><span><span class="k">?</span> help</span></footer>
 </body>
 </html>

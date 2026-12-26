@@ -39,6 +39,7 @@ pub struct NotesQuery {
     tag: Option<String>,
     trash: Option<String>,
     id: Option<i64>,
+    project: Option<String>,
 }
 
 pub async fn notes_page(
@@ -64,8 +65,10 @@ pub async fn notes_page(
             }
             None => None,
         };
+        let mut chrome = Chrome::load(&st, &s, &headers, "notes", uri.to_string(), None).await?;
+        chrome.keep(q.project);
         Ok::<_, Error>(NotesPage {
-            chrome: Chrome::load(&st, &s, &headers, "notes", uri.to_string(), None).await?,
+            chrome,
             notes,
             q: text.unwrap_or_default(),
             tag: tag.unwrap_or_default(),

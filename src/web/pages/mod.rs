@@ -75,6 +75,11 @@ impl Chrome {
         Ok(c)
     }
 
+    /// Keeps a project's header on a global page; the key comes from the query, so only an active project counts.
+    pub fn keep(&mut self, project: Option<String>) {
+        self.project = project.filter(|p| self.projects.contains(p));
+    }
+
     /// The theme the toggle switches to next: system → dark → light → system.
     pub fn next_theme(&self) -> &'static str {
         match self.theme {
