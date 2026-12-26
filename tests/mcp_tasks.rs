@@ -318,3 +318,34 @@ async fn list_tasks_via_mcp() {
     let e = err(&r, &t, "list_tasks", json!({"filter":{"bogus":1}})).await;
     assert_eq!(e["error"], "validation");
 }
+
+#[tokio::test]
+async fn writes_return_saved_dependencies() {
+    let (_d, r, t) = setup().await;
+    ok(&r, &t, "create_task", json!({"project":"CAT","title":"A"})).await;
+    ok(&r, &t, "create_task", json!({"project":"CAT","title":"C"})).await;
+    let b = ok(
+        &r,
+        &t,
+        "create_task",
+        json!({"project":"CAT","title":"B","depends_on":[{"task":"CAT-1","lag_days":2}]}),
+    )
+    .await;
+    assert_eq!(
+        b["depends_on"],
+        json!([{"task":"CAT-1","title":"A","status":"todo","type":"finish_to_start","lag_days":2}])
+    );
+    let u = ok(
+        &r,
+        &t,
+        "update_task",
+        json!({"task":"CAT-3","depends_on_add":[{"task":"CAT-2"}],"depends_on_remove":["CAT-1"]}),
+    )
+    .await;
+    assert_eq!(
+        u["task"]["depends_on"],
+        json!([{"task":"CAT-2","title":"C","status":"todo","type":"finish_to_start","lag_days":0}])
+    );
+    let plain = ok(&r, &t, "create_task", json!({"project":"CAT","title":"D"})).await;
+    assert_eq!(plain["depends_on"], json!([]));
+}

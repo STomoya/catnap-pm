@@ -149,6 +149,7 @@ pub struct TaskListItem {
     pub start_date: Option<Date>,
     pub due_date: Option<Date>,
     pub parent: Option<String>,
+    pub is_milestone: bool,
     pub labels: Vec<String>,
     pub revision: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -238,6 +239,7 @@ pub(crate) fn list_item(c: &Connection, r: TaskRow) -> Result<TaskListItem, Erro
         key: r.key,
         title: r.title,
         parent: r.parent_key,
+        is_milestone: r.is_milestone,
         revision: r.revision,
     })
 }
