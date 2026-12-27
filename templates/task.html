@@ -39,7 +39,7 @@
 <p class="sec" id="links">links {{ links.len() }}</p>
 {% for l in links %}<div class="ln">
 <span class="m">{{ l.kind.as_str() }}</span>
-{% let web = self.web_url(l) %}{% if let Some(u) = web %}<a href="{{ u }}" rel="noopener noreferrer">{% else %}<span>{% endif %}{{ l.repo }}{% if l.kind.as_str() == "commit" %}@{{ l.external_id[..7] }}{% else %}#{{ l.external_id }}{% endif %}{% if web.is_some() %}</a>{% else %}</span>{% endif %}
+{% let web = self.web_url(l) %}{% if let Some(u) = web %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{% else %}<span>{% endif %}{{ l.repo }}{% if l.kind.as_str() == "commit" %}@{{ l.external_id[..7] }}{% else %}#{{ l.external_id }}{% endif %}{% if web.is_some() %}</a>{% else %}</span>{% endif %}
 <span class="grow">{{ l.title.as_deref().unwrap_or_default() }}</span>
 {% if let Some(st) = l.state %}<span class="chip lk-{{ st }}">{{ st }}</span>{% endif %}
 {% if l.kind.as_str() == "pr" && l.state.as_deref() == Some("merged") %}<span class="ok">linked PR merged</span>{% endif %}

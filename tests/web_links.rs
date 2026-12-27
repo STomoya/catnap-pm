@@ -185,5 +185,7 @@ async fn only_https_link_urls_are_clickable() {
         .unwrap();
     let html = body(get_as(&a, "/t/CAT-1", &au).await).await;
     assert!(!html.contains("javascript:alert"), "{html}");
-    assert!(html.contains(r#"href="https://github.com/o/r/issues/4""#));
+    assert!(html.contains(
+        r#"href="https://github.com/o/r/issues/4" target="_blank" rel="noopener noreferrer""#
+    ));
 }

@@ -39,10 +39,12 @@ fn map_event(e: Event<'_>) -> Vec<Event<'_>> {
 }
 
 fn open_link<'a>(dest: &str, title: &str) -> Event<'a> {
-    let href = if safe_url(dest) {
-        escape(dest)
+    let safe = safe_url(dest);
+    let href = if safe { escape(dest) } else { "#".to_string() };
+    let target = if safe && is_external(dest) {
+        r#" target="_blank""#
     } else {
-        "#".to_string()
+        ""
     };
     let title = if title.is_empty() {
         String::new()
@@ -50,7 +52,7 @@ fn open_link<'a>(dest: &str, title: &str) -> Event<'a> {
         format!(r#" title="{}""#, escape(title))
     };
     Event::InlineHtml(CowStr::from(format!(
-        r#"<a href="{href}"{title} rel="noopener noreferrer">"#
+        r#"<a href="{href}"{title}{target} rel="noopener noreferrer">"#
     )))
 }
 
@@ -69,6 +71,11 @@ fn safe_url(url: &str) -> bool {
         (Some(c), _) => matches!(&compact[..c], "http" | "https" | "mailto"),
         (None, _) => true,
     }
+}
+
+fn is_external(url: &str) -> bool {
+    let u = url.trim_start().to_ascii_lowercase();
+    u.starts_with("http://") || u.starts_with("https://") || u.starts_with("//")
 }
 
 fn escape(s: &str) -> String {
@@ -155,6 +162,28 @@ mod tests {
             "{h}"
         );
         assert!(h.contains(r#"rel="noopener noreferrer""#), "{h}");
+    }
+
+    #[test]
+    fn external_links_open_in_new_tab() {
+        for src in [
+            "[s](https://example.com)",
+            "[s](HTTP://example.com)",
+            "[s](//example.com)",
+            "<https://example.com>",
+            "![a](https://example.com/a.png)",
+        ] {
+            assert!(render(src).contains(r#"target="_blank""#), "{src}");
+        }
+        for src in [
+            "[m](mailto:a@b.c)",
+            "[r](../docs/x.md)",
+            "[f](#section)",
+            "[r](/t/CAT-1)",
+            "[x](javascript:alert(1))",
+        ] {
+            assert!(!render(src).contains("target="), "{src}");
+        }
     }
 
     #[test]
