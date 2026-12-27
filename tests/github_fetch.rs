@@ -99,7 +99,18 @@ async fn commit_422_is_ambiguous_and_404_not_found() {
         &[],
         r#"{"message":"Unprocessable"}"#,
     );
+    let sha256 = "a".repeat(64);
+    m.on(
+        &format!("/repos/o/r/commits/{sha256}"),
+        422,
+        &[],
+        r#"{"message":"Unprocessable"}"#,
+    );
     let c = client(&m);
+    assert!(matches!(
+        c.fetch("o/r", LinkKind::Commit, &sha256).await,
+        FetchOutcome::NotFound
+    ));
     assert!(matches!(
         c.fetch("o/r", LinkKind::Commit, "abcdef1").await,
         FetchOutcome::Ambiguous

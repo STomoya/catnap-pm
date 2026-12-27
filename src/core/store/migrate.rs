@@ -2,7 +2,13 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use crate::core::Error;
 
-const MIGRATIONS: &[(u32, &str)] = &[(1, include_str!("../../../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(u32, &str)] = &[
+    (1, include_str!("../../../migrations/0001_init.sql")),
+    (
+        2,
+        include_str!("../../../migrations/0002_sha256_commit_links.sql"),
+    ),
+];
 
 pub(crate) fn migrate(conn: &mut Connection, first_run_timezone: &str) -> Result<u32, Error> {
     let latest = MIGRATIONS.last().map_or(0, |m| m.0);

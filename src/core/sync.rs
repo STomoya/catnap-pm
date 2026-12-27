@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::core::autolink::{PrText, candidates};
 use crate::core::events::Diff;
-use crate::core::links::{Fetched, Link, to_link};
+use crate::core::links::{Fetched, Link, delete_manual, is_full_sha, to_link};
 use crate::core::store::links::{self as ldb, LinkRow, Mirror};
 use crate::core::store::{self, Store, Tx};
 use crate::core::tasks::{TaskPatch, update_task};
@@ -512,11 +512,35 @@ pub async fn unsynced_links(
         .await
 }
 
+fn is_partial_sha(row: &LinkRow, full: &str) -> bool {
+    row.kind == "commit"
+        && row.external_id != full
+        && is_full_sha(full)
+        && full.starts_with(&row.external_id)
+}
+
+/// Replaces an abbreviated SHA-256 stored while GitHub was unreachable (spec 9). Returns `false`
+/// if the task already links the full SHA, in which case the abbreviated link is deleted.
+fn complete_sha(tx: &mut Tx, row: &LinkRow, full: &str) -> Result<bool, Error> {
+    if ldb::find(tx.conn(), row.task_id, &row.kind, &row.repo, full)?.is_some() {
+        delete_manual(tx, row)?;
+        return Ok(false);
+    }
+    let mut diff = Diff::default();
+    diff.field("external_id", row.external_id.as_str(), full);
+    ldb::set_external_id(tx.conn(), row.id, full)?;
+    tx.event("link", row.id, "update", Some(&diff), None)?;
+    Ok(true)
+}
+
 pub async fn refresh_link(store: &Store, link_id: i64, f: Fetched) -> Result<(), Error> {
     store
         .write(&github(), move |tx| {
             let row = ldb::get(tx.conn(), link_id)?
                 .ok_or_else(|| Error::NotFound(format!("link {link_id} not found")))?;
+            if is_partial_sha(&row, &f.external_id) && !complete_sha(tx, &row, &f.external_id)? {
+                return Ok(());
+            }
             let m = Mirror {
                 url: &f.url,
                 title: &f.title,

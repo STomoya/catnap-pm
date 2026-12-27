@@ -52,7 +52,7 @@
 <label class="sr" for="lkind">Link kind</label>
 <select id="lkind" name="kind"><option value="pr">PR</option><option value="issue">issue</option><option value="commit">commit</option></select>
 <label class="sr" for="lref">Number or SHA</label>
-<input id="lref" name="ref" type="text" required maxlength="40" placeholder="number or SHA" autocomplete="off">
+<input id="lref" name="ref" type="text" required maxlength="64" placeholder="number or SHA" autocomplete="off">
 <label class="sr" for="lrepo">Repo</label>
 <input id="lrepo" name="repo" type="text" maxlength="200" placeholder="{% if default_repo.is_empty() %}owner/repo{% else %}{{ default_repo }}{% endif %}" autocomplete="off">
 <button class="btn" type="submit">Link</button>

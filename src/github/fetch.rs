@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::core::links::{FetchOutcome, Fetched, GithubFetch, LinkKind};
+use crate::core::links::{FetchOutcome, Fetched, GithubFetch, LinkKind, is_full_sha};
 use crate::github::{Client, GhError, Resp};
 
 /// Spec 9: link_github asks GitHub with a short timeout and falls back to an unsynced link.
@@ -35,7 +35,7 @@ impl Client {
             Resp::NotFound => FetchOutcome::NotFound,
             // GitHub answers 422 both for a missing commit and for an ambiguous short SHA.
             Resp::Unprocessable(m) if kind == LinkKind::Commit => {
-                if reference.len() == 40 || m.contains("No commit found") {
+                if is_full_sha(reference) || m.contains("No commit found") {
                     FetchOutcome::NotFound
                 } else {
                     FetchOutcome::Ambiguous

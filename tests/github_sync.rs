@@ -496,6 +496,102 @@ async fn unsynced_commit_link_filled_by_background_poll() {
     );
 }
 
+const SHA256: &str = "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
+
+fn commit_ids(d: &tempfile::TempDir) -> Vec<String> {
+    raw(&db_path(d))
+        .prepare("SELECT external_id FROM links ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn partial_sha256_corrected_on_sync() {
+    let m = GhMock::start().await;
+    let (d, _s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute(
+            "INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'commit', 'o/r', ?1)",
+            [SHA],
+        )
+        .unwrap();
+    m.on(LIST, 304, &[], "");
+    m.json(
+        &format!("/repos/o/r/commits/{SHA}"),
+        json!({"sha": SHA256, "html_url": "uc", "commit": {"message": "Fix"}}),
+    );
+    sy.run_cycle(now()).await;
+    assert_eq!(commit_ids(&d), [SHA256]);
+    assert_eq!(
+        count(
+            &d,
+            "SELECT count(*) FROM links WHERE external_title = 'Fix' AND synced_at IS NOT NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &d,
+            "SELECT count(*) FROM events WHERE entity_type = 'link' AND action = 'update' AND actor = 'github' AND diff LIKE '%external_id%'"
+        ),
+        1
+    );
+}
+
+#[tokio::test]
+async fn partial_sha256_removed_when_full_link_exists() {
+    let m = GhMock::start().await;
+    let (d, _s, sy) = setup(&m, Github::default()).await;
+    let c = raw(&db_path(&d));
+    for id in [SHA, SHA256] {
+        c.execute(
+            "INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'commit', 'o/r', ?1)",
+            [id],
+        )
+        .unwrap();
+        m.json(
+            &format!("/repos/o/r/commits/{id}"),
+            json!({"sha": SHA256, "html_url": "uc", "commit": {"message": "Fix"}}),
+        );
+    }
+    m.on(LIST, 304, &[], "");
+    sy.run_cycle(now()).await;
+    assert_eq!(commit_ids(&d), [SHA256]);
+    assert_eq!(
+        count(&d, "SELECT count(*) FROM links WHERE synced_at IS NOT NULL"),
+        1
+    );
+    assert_eq!(
+        count(
+            &d,
+            "SELECT count(*) FROM events WHERE entity_type = 'link' AND action = 'delete' AND actor = 'github'"
+        ),
+        1
+    );
+}
+
+#[tokio::test]
+async fn bad_sha_from_github_keeps_stored_id() {
+    let m = GhMock::start().await;
+    let (d, _s, sy) = setup(&m, Github::default()).await;
+    raw(&db_path(&d))
+        .execute(
+            "INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'commit', 'o/r', ?1)",
+            [SHA],
+        )
+        .unwrap();
+    m.on(LIST, 304, &[], "");
+    m.json(
+        &format!("/repos/o/r/commits/{SHA}"),
+        json!({"sha": format!("{SHA}ff"), "html_url": "uc", "commit": {"message": "Fix"}}),
+    );
+    sy.run_cycle(now()).await;
+    assert_eq!(commit_ids(&d), [SHA]);
+}
+
 #[tokio::test]
 async fn unsynced_rate_limit_backs_off_repo() {
     let m = GhMock::start().await;

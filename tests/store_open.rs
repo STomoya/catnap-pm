@@ -11,7 +11,7 @@ fn mode(p: &std::path::Path) -> u32 {
 }
 
 #[test]
-fn fresh_db_is_v1_with_seed() {
+fn fresh_db_is_latest_with_seed() {
     let (dir, _s) = store();
     let c = raw(&db_path(&dir));
     let v: i64 = c
@@ -19,7 +19,7 @@ fn fresh_db_is_v1_with_seed() {
             r.get(0)
         })
         .unwrap();
-    assert_eq!(v, 1);
+    assert_eq!(v, 2);
     let (name, role): (String, String) = c
         .query_row("SELECT username, role FROM users", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -66,7 +66,56 @@ fn reopen_is_noop() {
     let migs: i64 = c
         .query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get(0))
         .unwrap();
-    assert_eq!((users, migs), (1, 1));
+    assert_eq!((users, migs), (1, 2));
+}
+
+#[test]
+fn v1_links_survive_upgrade_and_sha256_is_accepted() {
+    let dir = TempDir::new().unwrap();
+    let sha1 = "a".repeat(40);
+    let c = raw(&db_path(&dir));
+    c.execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
+    c.execute_batch(&format!(
+        "INSERT INTO projects (id, key, name) VALUES (1, 'CAT', 'Cat');
+         INSERT INTO tasks (id, project_id, seq, title) VALUES (1, 1, 1, 't');
+         INSERT INTO links (id, task_id, kind, repo, external_id, url, external_title, external_state, etag, synced_at, source, dismissed_at)
+           VALUES (3, 1, 'pr', 'o/r', '5', 'u', 'T', 'open', 'e', 's', 'branch', 'd');
+         INSERT INTO links (id, task_id, kind, repo, external_id) VALUES (7, 1, 'commit', 'o/r', '{sha1}');
+         INSERT INTO links (id, task_id, kind, external_id) VALUES (9, 1, 'url', 'https://example.com');"
+    ))
+    .unwrap();
+    let dump = |c: &rusqlite::Connection| -> Vec<Vec<rusqlite::types::Value>> {
+        c.prepare(
+            "SELECT id, task_id, provider, kind, repo, external_id, url, external_title,
+                    external_state, etag, synced_at, source, dismissed_at FROM links ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |r| (0..13).map(|i| r.get(i)).collect())
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    };
+    let before = dump(&c);
+    assert_eq!(before.len(), 3);
+    drop(c);
+
+    let _s = Store::open(&db_path(&dir), opts()).unwrap();
+    let c = raw(&db_path(&dir));
+    assert_eq!(dump(&c), before);
+    let add = |id: &str| {
+        c.execute(
+            "INSERT INTO links (task_id, kind, repo, external_id) VALUES (1, 'commit', 'o/r', ?1)",
+            [id],
+        )
+    };
+    add(&"b".repeat(64)).unwrap();
+    for bad in ["b".repeat(41), "b".repeat(63), "B".repeat(64)] {
+        assert!(add(&bad).is_err(), "{bad}");
+    }
+    assert!(add(&sha1).is_err(), "the unique index is kept");
+    c.execute("DELETE FROM tasks WHERE id = 1", []).unwrap();
+    assert!(dump(&c).is_empty(), "links still cascade with their task");
 }
 
 #[test]
