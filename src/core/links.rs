@@ -163,19 +163,21 @@ fn normalize_ref(kind: LinkKind, r: &str) -> Result<String, Error> {
             ))),
         },
         LinkKind::Commit => {
-            if (7..=40).contains(&r.len()) && r.chars().all(|c| c.is_ascii_hexdigit()) {
+            if (7..=64).contains(&r.len()) && r.chars().all(|c| c.is_ascii_hexdigit()) {
                 Ok(r.to_ascii_lowercase())
             } else {
                 Err(Error::Validation(format!(
-                    "ref for a commit must be 7 to 40 hex characters, not {r:?}"
+                    "ref for a commit must be 7 to 64 hex characters, not {r:?}"
                 )))
             }
         }
     }
 }
 
-fn is_full_sha(s: &str) -> bool {
-    s.len() == 40 && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+/// SHA-1 (40) or SHA-256 (64). In a SHA-256 repo 40 characters are only an abbreviation, which
+/// cannot be told apart without GitHub; `sync::refresh_link` corrects such a link later.
+pub(crate) fn is_full_sha(s: &str) -> bool {
+    matches!(s.len(), 40 | 64) && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
 /// Links a task to a GitHub item, fetching its title and state first (spec 9). Idempotent.
@@ -232,7 +234,7 @@ pub async fn link_github(
         FetchOutcome::Unavailable(why) => {
             if req.kind == LinkKind::Commit && !is_full_sha(&reference) {
                 return Err(Error::Validation(format!(
-                    "cannot resolve the abbreviated SHA {reference} now ({why}); pass the full 40-character SHA or retry later"
+                    "cannot resolve the abbreviated SHA {reference} now ({why}); pass the full 40- or 64-character SHA or retry later"
                 )));
             }
             (reference.clone(), None, Some(why))
@@ -327,6 +329,17 @@ fn upsert_manual(
     to_link(row)
 }
 
+pub(crate) fn delete_manual(tx: &mut Tx, row: &db::LinkRow) -> Result<(), Error> {
+    let mut diff = Diff::default();
+    diff.field("kind", &Some(row.kind.as_str()), &None);
+    diff.field("repo", &Some(row.repo.as_str()), &None);
+    diff.field("external_id", &Some(row.external_id.as_str()), &None);
+    diff.field("source", &Some("manual"), &None);
+    db::delete(tx.conn(), row.id)?;
+    tx.event("link", row.id, "delete", Some(&diff), None)?;
+    Ok(())
+}
+
 /// Removes a link: manual links are deleted, auto links are dismissed so sync never recreates them.
 pub async fn remove_link(store: &Store, ctx: &Ctx, link_id: i64) -> Result<(), Error> {
     store
@@ -336,15 +349,10 @@ pub async fn remove_link(store: &Store, ctx: &Ctx, link_id: i64) -> Result<(), E
             if row.dismissed_at.is_some() {
                 return Err(missing());
             }
-            let mut diff = Diff::default();
             if row.source == "manual" {
-                diff.field("kind", &Some(row.kind.as_str()), &None);
-                diff.field("repo", &Some(row.repo.as_str()), &None);
-                diff.field("external_id", &Some(row.external_id.as_str()), &None);
-                diff.field("source", &Some("manual"), &None);
-                db::delete(tx.conn(), link_id)?;
-                tx.event("link", link_id, "delete", Some(&diff), None)?;
+                delete_manual(tx, &row)?;
             } else {
+                let mut diff = Diff::default();
                 let at = db::dismiss(tx.conn(), link_id)?;
                 diff.field("dismissed_at", &None, &Some(at));
                 tx.event("link", link_id, "dismiss", Some(&diff), None)?;

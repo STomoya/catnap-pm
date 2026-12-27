@@ -117,6 +117,14 @@ pub(crate) fn set_mirror(conn: &Connection, id: i64, m: &Mirror) -> Result<(), E
     Ok(())
 }
 
+pub(crate) fn set_external_id(conn: &Connection, id: i64, external_id: &str) -> Result<(), Error> {
+    conn.execute(
+        "UPDATE links SET external_id = ?2 WHERE id = ?1",
+        params![id, external_id],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn delete(conn: &Connection, id: i64) -> Result<(), Error> {
     conn.execute("DELETE FROM links WHERE id = ?1", [id])?;
     Ok(())

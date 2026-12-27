@@ -13,6 +13,7 @@ use common::{db_path, key, me, new_task, project, raw, store};
 use tempfile::TempDir;
 
 const SHA: &str = "abcdef1234567890abcdef1234567890abcdef12";
+const SHA256: &str = "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
 
 #[derive(Default)]
 struct FakeGh {
@@ -187,7 +188,7 @@ async fn abbreviated_sha_unreachable_is_validation() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&e, Error::Validation(m) if m.contains("full 40-character SHA")),
+        matches!(&e, Error::Validation(m) if m.contains("full 40- or 64-character SHA")),
         "{e:?}"
     );
     assert_eq!(count(&d, "SELECT count(*) FROM links"), 0);
@@ -210,6 +211,39 @@ async fn full_sha_unreachable_stored() {
 }
 
 #[tokio::test]
+async fn sha256_commit_links() {
+    let (d, s) = setup(Some("o/r")).await;
+    let gh = FakeGh::default();
+    let offline = link_github(&s, &gh, &me(), req(LinkKind::Commit, SHA256, None))
+        .await
+        .unwrap();
+    assert!(!offline.synced);
+    assert_eq!(offline.link.external_id, SHA256);
+    for r in ["abcdef1", &SHA256[..40], &SHA256[..50]] {
+        gh.set(
+            "o/r",
+            LinkKind::Commit,
+            r,
+            found(SHA256, "Fix it", None, false),
+        );
+        let l = link_github(&s, &gh, &me(), req(LinkKind::Commit, r, None))
+            .await
+            .unwrap();
+        assert_eq!(l.link.id, offline.link.id, "{r}");
+    }
+    assert_eq!(count(&d, "SELECT count(*) FROM links"), 1);
+    let e = link_github(
+        &s,
+        &FakeGh::default(),
+        &me(),
+        req(LinkKind::Commit, &SHA256[..63], None),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, Error::Validation(_)), "{e:?}");
+}
+
+#[tokio::test]
 async fn ambiguous_sha_is_validation() {
     let (_d, s) = setup(Some("o/r")).await;
     let gh = FakeGh::default();
@@ -228,6 +262,7 @@ async fn bad_refs_are_validation() {
         (LinkKind::Pr, "abc"),
         (LinkKind::Issue, "0"),
         (LinkKind::Commit, "abc12"),
+        (LinkKind::Commit, &"a".repeat(65)),
     ] {
         let e = link_github(&s, &gh, &me(), req(kind, r, None))
             .await

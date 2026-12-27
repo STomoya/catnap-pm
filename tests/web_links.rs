@@ -95,7 +95,7 @@ async fn add_link_validation_error_shown() {
     )
     .await;
     assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(body(res).await.contains("40-character"));
+    assert!(body(res).await.contains("64-character"));
 }
 
 #[tokio::test]
